@@ -165,9 +165,9 @@ const SellerAnalytics = () => {
             <h3 className="text-lg font-bold text-slate-800">Inventory Health</h3>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-             <StockDetail label="In Stock" count={data?.stockStatus.inStock} color="teal" total={data?.stats.products} />
-             <StockDetail label="Low Supply" count={data?.stockStatus.lowStock} color="orange" total={data?.stats.products} />
-             <StockDetail label="Out of Stock" count={data?.stockStatus.outOfStock} color="rose" total={data?.stats.products} />
+             <StockDetail label="In Stock" count={data?.stockStatus?.inStock || 0} color="teal" total={data?.stats?.products || 0} />
+             <StockDetail label="Low Supply" count={data?.stockStatus?.lowStock || 0} color="orange" total={data?.stats?.products || 0} />
+             <StockDetail label="Out of Stock" count={data?.stockStatus?.outOfStock || 0} color="rose" total={data?.stats?.products || 0} />
           </div>
       </div>
 

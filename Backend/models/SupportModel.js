@@ -73,7 +73,7 @@ const supportSchema = new mongoose.Schema({
 
   escalatedTo:{
     type:mongoose.Schema.Types.ObjectId,
-    ref:"Admin"
+    ref:"User"
   },
 
 

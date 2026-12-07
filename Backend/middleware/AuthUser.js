@@ -6,17 +6,17 @@ const AuthUser = async (req, res, next) => {
 
     let token;
 
-    // Cookie
-    if (req.cookies?.token) {
-      token = req.cookies.token;
-    }
-
-    // Header
-    else if (
+    // Header takes precedence over cookie so stale cookies don't shadow fresh Bearer tokens
+    if (
       req.headers.authorization &&
       req.headers.authorization.startsWith("Bearer ")
     ) {
       token = req.headers.authorization.split(" ")[1];
+    }
+
+    // Fallback to cookie
+    else if (req.cookies?.token) {
+      token = req.cookies.token;
     }
 
 
@@ -25,6 +25,13 @@ const AuthUser = async (req, res, next) => {
       return res.status(401).json({
         success: false,
         message: "Login required"
+      });
+    }
+
+    if (!process.env.JWT_SECRET) {
+      return res.status(500).json({
+        success: false,
+        message: "Authentication configuration error"
       });
     }
 

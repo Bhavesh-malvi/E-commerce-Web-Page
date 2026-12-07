@@ -1,5 +1,5 @@
 import express from "express";
-import upload from "../config/multer.js";
+import { productUpload } from "../config/multer.js";
 
 import {
   addProduct,
@@ -7,6 +7,7 @@ import {
   getSingleProduct,
   updateProduct,
   deleteProduct,
+  toggleProductStatus,
   getUniqueCategories,
   getUniqueSubCategories,
   getNavCategories,
@@ -15,6 +16,7 @@ import {
 } from "../controllers/ProductController.js";
 
 import AuthUser from "../middleware/AuthUser.js";
+import optionalAuth from "../middleware/optionalAuth.js";
 
 
 const router = express.Router();
@@ -26,7 +28,7 @@ const router = express.Router();
 router.post(
   "/add",
   AuthUser,
-  upload.any(),
+  productUpload.any(),
   addProduct
 );
 
@@ -35,8 +37,16 @@ router.post(
 router.put(
   "/update/:id",
   AuthUser,
-  upload.any(),
+  productUpload.any(),
   updateProduct
+);
+
+
+// Toggle product active status (Controller verifies Ownership/Admin)
+router.put(
+  "/:id/toggle",
+  AuthUser,
+  toggleProductStatus
 );
 
 
@@ -61,8 +71,8 @@ router.get(
 // Get all products
 router.get("/", getProduct);
 
-// Get single product
-router.get("/single/:id", getSingleProduct);
+// Get single product (optionalAuth tracks user interest when logged in)
+router.get("/single/:id", optionalAuth, getSingleProduct);
 
 
 // Get unique categories
@@ -75,7 +85,7 @@ router.get("/subcategories", getUniqueSubCategories);
 router.get("/nav-categories", getNavCategories);
 
 // Notify Restock
-router.post("/notify-restock", subscribeToRestock);
+router.post("/notify-restock", optionalAuth, subscribeToRestock);
 
 
 export default router;

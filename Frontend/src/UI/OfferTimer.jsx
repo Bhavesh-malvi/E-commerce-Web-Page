@@ -11,7 +11,11 @@ const OfferTimer = ({endDate}) => {
     const interval = useRef();
 
     const startTimer = () => {
+        if (interval.current) clearInterval(interval.current);
+        if (!endDate) return;
+
         const countdownDate = new Date(endDate).getTime();
+        if (Number.isNaN(countdownDate)) return;
 
         interval.current = setInterval(()=>{
             let nowTime = new Date().getTime();

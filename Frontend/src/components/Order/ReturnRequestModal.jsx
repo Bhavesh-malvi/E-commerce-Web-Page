@@ -23,11 +23,17 @@ const ReturnRequestModal = ({ isOpen, onClose, orderId, item, onSuccess }) => {
   ];
 
   const handleImageUpload = async (e) => {
-    const files = Array.from(e.target.files);
+    const files = Array.from(e.target.files || []);
+    const remainingSlots = 3 - images.length;
+    if (remainingSlots <= 0) {
+      alert("Maximum 3 images allowed.");
+      return;
+    }
+    const selectedFiles = files.slice(0, remainingSlots);
     setUploading(true);
 
     try {
-      const uploadPromises = files.map(async (file) => {
+      const uploadPromises = selectedFiles.map(async (file) => {
         const formData = new FormData();
         formData.append("image", file);
         
@@ -186,6 +192,7 @@ const ReturnRequestModal = ({ isOpen, onClose, orderId, item, onSuccess }) => {
                         <div key={i} className="w-20 h-20 flex-shrink-0 rounded-xl overflow-hidden border border-gray-100 relative group">
                             <img src={img} alt="" className="w-full h-full object-cover" />
                             <button 
+                                type="button"
                                 onClick={() => setImages(prev => prev.filter((_, idx) => idx !== i))}
                                 className="absolute top-1 right-1 bg-black/50 text-white rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity text-[10px]"
                             >

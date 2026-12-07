@@ -35,7 +35,8 @@ const MapRecenter = ({ lat, lng }) => {
 
 const TrackOrder = () => {
     const [searchParams] = useSearchParams();
-    const [trackingId, setTrackingId] = useState(searchParams.get('id') || '');
+    const initialId = searchParams.get('id') || searchParams.get('tid') || '';
+    const [trackingId, setTrackingId] = useState(initialId);
     const [orderData, setOrderData] = useState(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
@@ -104,6 +105,14 @@ const TrackOrder = () => {
             localSocket.off("locationUpdated", handleLocationUpdate);
         };
     }, [localSocket, trackingId]);
+
+    // Auto-fetch when URL has ?id=... or ?tid=...
+    useEffect(() => {
+        if (initialId) {
+            handleTrack();
+        }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     const handleTrack = async (e) => {
         e?.preventDefault();

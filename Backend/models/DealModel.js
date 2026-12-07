@@ -39,6 +39,9 @@ const dealSchema = new mongoose.Schema({
   timestamps: true
 });
 
+// Index for active deal queries
+dealSchema.index({ isActive: 1, startDate: 1, endDate: 1 });
+
 // Calculate status based on date
 dealSchema.methods.getStatus = function() {
   const now = new Date();

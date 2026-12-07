@@ -195,9 +195,9 @@ const AdminProducts = () => {
                         </div>
                       </td>
                       <td className="px-6 py-6">
-                        <p className="font-bold text-slate-800 tracking-tight text-sm">₹{product.discountPrice.toLocaleString()}</p>
-                        {product.price > product.discountPrice && (
-                          <p className="text-[10px] text-slate-300 line-through font-semibold mt-0.5">₹{product.price.toLocaleString()}</p>
+                        <p className="font-bold text-slate-800 tracking-tight text-sm">₹{(product.discountPrice ?? product.price ?? 0).toLocaleString()}</p>
+                        {product.discountPrice != null && product.price > product.discountPrice && (
+                          <p className="text-[10px] text-slate-300 line-through font-semibold mt-0.5">₹{(product.price ?? 0).toLocaleString()}</p>
                         )}
                       </td>
                       <td className="px-6 py-6">

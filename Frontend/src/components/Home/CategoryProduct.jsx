@@ -1,7 +1,7 @@
 import React, { useContext} from 'react'
 import LeftSidebar from './LeftSidebar'
 import { AppContext } from '../../context/AppContext'
-import DealOfTheDaySlider from './DealOfTheDaySlider ';
+import DealOfTheDaySlider from './DealOfTheDaySlider';
 import Products from '../Products';
 import { useNavigate } from 'react-router-dom';
 import RecommendedProducts from './RecommendedProducts';

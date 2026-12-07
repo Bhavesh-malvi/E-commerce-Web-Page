@@ -2,19 +2,15 @@ import cron from "node-cron";
 import Deal from "../models/DealModel.js";
 import MegaDeal from "../models/MegaDealModel.js";
 import Product from "../models/ProductModel.js";
+import { clearProductCache } from "../utils/cache.js";
 
 
 
 // ================= DEAL EXPIRY JOB =================
 
-// Runs every hour to check for expired deals and restore products
-cron.schedule("0 * * * *", async () => {
-
+export const runDealExpiryCleanup = async () => {
   try {
-
     const now = new Date();
-
-    console.log('🔄 Running deal expiration cleanup...');
 
     // 1. Deactivate expired regular deals
     const dealResult = await Deal.updateMany(
@@ -44,36 +40,32 @@ cron.schedule("0 * * * *", async () => {
     });
 
     if (expiredProducts.length > 0) {
-      for (const product of expiredProducts) {
-        const updateData = {
-          $unset: { activeDeal: "" }
-        };
+      await Promise.all(
+        expiredProducts.map((product) => {
+          const updateData = {
+            $unset: { activeDeal: "", originalDiscountPrice: "" },
+            $pull: { badges: { $in: ["sale", "mega-sale"] } }
+          };
 
-        // Restore original discount if it was saved
-        if (product.originalDiscountPrice !== undefined) {
-          updateData.discountPrice = product.originalDiscountPrice;
-          updateData.$unset.originalDiscountPrice = "";
-        }
+          if (product.originalDiscountPrice !== undefined && product.originalDiscountPrice !== null) {
+            updateData.$set = { discountPrice: product.originalDiscountPrice };
+          } else {
+            updateData.$set = { discountPrice: null };
+          }
 
-        // Remove deal-related badges
-        updateData.$pull = { 
-          badges: { $in: ["sale", "mega-sale"] } 
-        };
-
-        await Product.findByIdAndUpdate(product._id, updateData);
-      }
+          return Product.findByIdAndUpdate(product._id, updateData);
+        })
+      );
+      clearProductCache();
+    } else if (dealResult.modifiedCount > 0 || megaDealResult.modifiedCount > 0) {
+      clearProductCache();
     }
-
-    console.log(`✅ Deal Cron: ${dealResult.modifiedCount} regular deals disabled`);
-    console.log(`✅ Deal Cron: ${megaDealResult.modifiedCount} mega deals disabled`);
-    console.log(`✅ Deal Cron: ${expiredProducts.length} products restored to original pricing`);
-
   } catch (error) {
-
     console.error("❌ Deal Cron Error:", error.message);
-
   }
+};
 
-});
-
-console.log('✅ Deal expiration cron job started (runs hourly)');
+// Runs every hour in persistent Node servers (skipped on Vercel serverless)
+if (!process.env.VERCEL) {
+  cron.schedule("0 * * * *", runDealExpiryCleanup);
+}

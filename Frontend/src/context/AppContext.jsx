@@ -1,37 +1,46 @@
-import { createContext, useEffect, useState } from "react";
+import { createContext, useEffect, useRef, useState } from "react";
 import API from "../Api/Api.js";
 import { io } from "socket.io-client";
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const AppContext = createContext();
 
+const HOME_CACHE_KEY = "home_bootstrap_v1";
 
+const readHomeCache = () => {
+    try {
+        const raw = sessionStorage.getItem(HOME_CACHE_KEY);
+        return raw ? JSON.parse(raw) : null;
+    } catch {
+        return null;
+    }
+};
 
 export const AppProvider = ({children})=>{
+    const initialHomeCache = readHomeCache();
 
     const [open, setOpen] = useState(false);
     const [user, setUser] = useState(null);
     const [loading, setLoading] = useState(false);
-    const [authLoading, setAuthLoading] = useState(true);
+    // Do NOT block guests with a full-screen preloader while home data fetches
+    const [authLoading, setAuthLoading] = useState(() => Boolean(localStorage.getItem("token")));
     const [socket, setSocket] = useState(null);
-
-
+    const socketRef = useRef(null);
 
     const [currency, setCurrency] = useState("INR");
+    const [isShow, setIsShow] = useState(false);
 
-    const [isShow, setIsShow] = useState(false)
-
-    const [baseCategoryData, setBaseCategoryData] = useState([])
-    const [filteredData, setFilteredData] = useState([])
-    const [products, setProducts] = useState([]);
+    const [baseCategoryData, setBaseCategoryData] = useState([]);
+    const [filteredData, setFilteredData] = useState([]);
+    const [products, setProducts] = useState(initialHomeCache?.products || []);
     const [wishlist, setWishlist] = useState({ items: [] });
     const [cart, setCart] = useState(null);
-    const [activeDeals, setActiveDeals] = useState([]);
-    const [activeMegaDeal, setActiveMegaDeal] = useState(null);
-    const [categories, setCategories] = useState([]);
+    const [activeDeals, setActiveDeals] = useState(initialHomeCache?.activeDeals || []);
+    const [activeMegaDeal, setActiveMegaDeal] = useState(initialHomeCache?.activeMegaDeal || null);
+    const [categories, setCategories] = useState(initialHomeCache?.categories || []);
     const [addresses, setAddresses] = useState([]);
     const [selectedAddressID, setSelectedAddressID] = useState(localStorage.getItem("selectedAddressID") || null);
-    const [activeBanners, setActiveBanners] = useState([]);
+    const [activeBanners, setActiveBanners] = useState(initialHomeCache?.activeBanners || []);
 
 
     const fetchProducts = async () => {
@@ -202,8 +211,10 @@ const getBanners = async () => {
         USD : 0.011,
     };
 
-    const convertPrice = (price) =>{
-        return (price * rates[currency]).toFixed(2)
+    const convertPrice = (price) => {
+        const numeric = Number(price);
+        if (!Number.isFinite(numeric)) return "0.00";
+        return (numeric * (rates[currency] || 1)).toFixed(2);
     };
 
 
@@ -243,65 +254,118 @@ const getBanners = async () => {
       }
     };
 
+    const fetchHomeBootstrap = async () => {
+        try {
+            const res = await API.get("/home");
+            if (res.data?.success) {
+                if (Array.isArray(res.data.products)) setProducts(res.data.products);
+                if (Array.isArray(res.data.activeDeals)) setActiveDeals(res.data.activeDeals);
+                if (res.data.activeMegaDeal !== undefined) setActiveMegaDeal(res.data.activeMegaDeal);
+                if (Array.isArray(res.data.activeBanners)) setActiveBanners(res.data.activeBanners);
+                if (Array.isArray(res.data.categories)) setCategories(res.data.categories);
+
+                try {
+                    sessionStorage.setItem(HOME_CACHE_KEY, JSON.stringify({
+                        products: res.data.products || [],
+                        activeDeals: res.data.activeDeals || [],
+                        activeMegaDeal: res.data.activeMegaDeal || null,
+                        activeBanners: res.data.activeBanners || [],
+                        categories: res.data.categories || []
+                    }));
+                } catch {
+                    // ignore storage quota errors
+                }
+                return true;
+            }
+        } catch (error) {
+            console.error("Bootstrap /home failed, falling back:", error);
+        }
+        return false;
+    };
+
     useEffect(() => {
         const init = async () => {
-             await fetchProducts();
-             await fetchActiveDeals();
-             await fetchActiveMegaDeal();
-             await fetchActiveBanners();
-
              const token = localStorage.getItem("token");
-             if (token) {
-                 const res = await getProfile();
-                 if (res?.success && res.user) {
-                     connectSocket(res.user._id || res.user.id);
+
+             const homeTask = fetchHomeBootstrap().then(async (ok) => {
+                 if (!ok) {
+                     await Promise.all([
+                         fetchProducts(),
+                         fetchActiveDeals(),
+                         fetchActiveMegaDeal(),
+                         fetchActiveBanners(),
+                         getCategories()
+                     ]);
                  }
-                 await getWishlist();
-                 await getCart();
-                 await fetchAddresses();
-             }
+             });
+
+             const authTask = token
+                 ? getProfile().then(async (res) => {
+                       if (res?.success && res.user) {
+                           connectSocket(res.user._id || res.user.id);
+                           await Promise.all([getWishlist(), getCart(), fetchAddresses()]);
+                       }
+                   })
+                 : Promise.resolve();
+
+             await Promise.all([homeTask, authTask]);
              setAuthLoading(false);
         };
         init();
 
         return () => {
-            if (socket) socket.disconnect();
+            if (socketRef.current) {
+                socketRef.current.disconnect();
+                socketRef.current = null;
+            }
         };
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     const connectSocket = (userId) => {
         if (!userId) return;
+
+        if (socketRef.current) {
+            socketRef.current.disconnect();
+            socketRef.current = null;
+        }
         
-        // Fix for production: VITE_BACKEND_URL usually ends with /api
-        // Socket.io needs the base server URL
         const backendUrl = import.meta.env.VITE_BACKEND_URL || "http://localhost:5000";
         const socketUrl = backendUrl.replace(/\/api$/, "");
 
         const newSocket = io(socketUrl, {
             withCredentials: true,
-            transports: ["websocket", "polling"] // Force websocket if possible
+            transports: ["websocket", "polling"]
         });
 
         newSocket.on("connect", () => {
-
             newSocket.emit("join", userId);
         });
 
         newSocket.on("orderStatusUpdated", () => {
-
-            // Trigger a re-fetch of orders or update toast
-            // For now, let's keep it simple: inform the user
-            // In a real app, you might update the specific order in state
-            // or just fetch all orders again.
-            getMyOrders(); // Refresh orders state if needed
-            
-            // If you have a toast system, you could use it here
-            // But AppContext doesn't have useToast directly usually (circular)
-            // SellerOrders/Orders components can also listen if we expose socket
+            getMyOrders();
         });
 
+        socketRef.current = newSocket;
         setSocket(newSocket);
+    };
+
+    const logout = async () => {
+        try {
+            await API.post("/auth/logout");
+        } catch {
+            // ignore network errors on logout
+        }
+        localStorage.removeItem("token");
+        if (socketRef.current) {
+            socketRef.current.disconnect();
+            socketRef.current = null;
+        }
+        setSocket(null);
+        setUser(null);
+        setCart(null);
+        setWishlist({ items: [] });
+        setAddresses([]);
     };
 
     useEffect(() => {
@@ -336,15 +400,11 @@ const login = async (email, password) => {
 
     localStorage.setItem("token", data.token);
 
-    // Fetch Profile to ensure consistent state (fixes avatar issue)
+    // Fetch Profile & Addresses
     await getProfile();
-    await fetchAddresses(); 
+    await Promise.all([fetchAddresses(), getCart(), getWishlist()]);
 
-    // setUser(data.user); // getProfile already sets user
-    connectSocket(data.user._id || data.user.id);
-    
-    // Fetch wishlist after login
-    getWishlist();
+    connectSocket(data.user?._id || data.user?.id);
 
     return data;
 
@@ -405,10 +465,8 @@ const register = async (formData) => {
 
       // Fetch Profile & Addresses
       await getProfile();
-      await fetchAddresses();
-      
-      // setUser(data.user);
-      getWishlist();
+      await Promise.all([fetchAddresses(), getCart(), getWishlist()]);
+      connectSocket(data.user?._id || data.user?.id);
     }
 
     return data;
@@ -466,9 +524,7 @@ const register = async (formData) => {
         return data
 
     } catch(error) {
-        console.log(error);
-        
-        
+        return error.response?.data || { success: false, message: "Failed to update profile" };
     }finally{
         setLoading(false);
     }
@@ -483,7 +539,7 @@ const register = async (formData) => {
         return data;
 
     } catch (error) {
-        return error.response?.data
+        return error.response?.data || { success: false, message: "Request failed" };
     }
 }
 
@@ -515,7 +571,7 @@ const blockUser = async (id) => {
 
 
 
-    return error.response?.data;
+    return error.response?.data || { success: false, message: "Failed to update user" };
   }
 };
 
@@ -582,23 +638,7 @@ const approveSeller = async (id) => {
 
 
 
-useEffect(() => {
-
-  const init = async () => {
-
-    if (localStorage.getItem("token")) {
-      await getProfile();
-    } else {
-      setAuthLoading(false);
-    }
-    await fetchProducts();
-
-  };
-
-  init();
-
-// eslint-disable-next-line react-hooks/exhaustive-deps
-}, []);
+// Duplicate mount useEffect removed (handled in primary init effect)
 
 
 
@@ -915,7 +955,7 @@ const getCart = async () => {
     }
     return res.data;
   } catch (error) {
-    return error.response?.data;
+    return error.response?.data || { success: false, message: "Failed to fetch cart" };
   }
 };
 
@@ -927,7 +967,7 @@ const addToCart = async (productId, quantity = 1, variant) => {
     }
     return res.data;
   } catch (error) {
-    return error.response?.data;
+    return error.response?.data || { success: false, message: "Failed to add to cart" };
   }
 };
 
@@ -945,7 +985,7 @@ const removeFromCart = async (productId, color, size) => {
     }
     return res.data;
   } catch (error) {
-    return error.response?.data;
+    return error.response?.data || { success: false, message: "Failed to remove from cart" };
   }
 };
 
@@ -957,7 +997,7 @@ const updateCartQuantity = async (productId, quantity, variant) => {
     }
     return res.data;
   } catch (error) {
-    return error.response?.data;
+    return error.response?.data || { success: false, message: "Failed to update quantity" };
   }
 };
 
@@ -969,7 +1009,7 @@ const placeOrder = async (data) => {
     }
     return res.data;
   } catch (error) {
-    return error.response?.data;
+    return error.response?.data || { success: false, message: "Order failed" };
   }
 };
 
@@ -978,7 +1018,7 @@ const applyCoupon = async (code, total) => {
     const res = await API.post("/coupon/apply", { code, total });
     return res.data;
   } catch (error) {
-    return error.response?.data;
+    return error.response?.data || { success: false, message: "Invalid coupon" };
   }
 };
 
@@ -1125,13 +1165,13 @@ const fetchAddresses = async () => {
                         const orderRes = await API.get("/order/my");
                         if (orderRes.data.success && orderRes.data.orders.length > 0) {
                             const lastOrder = orderRes.data.orders[0];
-                            const lastAddr = lastOrder.shippingAddress;
+                            const lastAddr = lastOrder?.shippingAddress;
                             // Match by phone/street/pincode since IDs might be different if re-added
-                            const matched = list.find(a => 
+                            const matched = lastAddr ? list.find(a => 
                                 a.phone === lastAddr.phone && 
                                 a.street === lastAddr.street && 
                                 a.pincode === lastAddr.pincode
-                            );
+                            ) : null;
                             if (matched) {
                                 setSelectedAddressID(matched._id);
                                 localStorage.setItem("selectedAddressID", matched._id);
@@ -1231,16 +1271,14 @@ const deleteAddress = async (id) => {
         }
     };
 
-    useEffect(() => {
-        getCategories();
-    }, []);
+    // Categories are loaded via /home bootstrap (with fallback in init)
 
     const value = {
     trendTypeData, truncateText, dealOfTheDay, newProducts, 
     currency, setCurrency, convertPrice, setIsShow, isShow,
     filteredData, setFilteredData, baseCategoryData, setBaseCategoryData,
     products, setProducts, fetchProducts,
-    open, setOpen, user, login, register, sendOtp, getProfile, loading, updateProfile,setUser,
+    open, setOpen, user, login, register, logout, sendOtp, getProfile, loading, updateProfile,setUser,
     forgotPassword, getAllUsers, authLoading, blockUser, applySeller, getAllSellers, approveSeller,
     socket,
     // Active Deals & Mega Deal

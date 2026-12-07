@@ -13,14 +13,16 @@ const HotOffers = () => {
         const [timerSeconds, setTimerSeconds] = useState('00');
         const [filteredData, setFilteredData] = useState("All")
     
-        let interval = useRef();
+        const interval = useRef();
     
         const startTimer = () => {
+            if (interval.current) clearInterval(interval.current);
             if (!activeMegaDeal?.endDate) return;
             
             const countdownDate = new Date(activeMegaDeal.endDate).getTime();
+            if (Number.isNaN(countdownDate)) return;
     
-            interval = setInterval(()=>{
+            interval.current = setInterval(()=>{
                 let nowTime = new Date().getTime();
                 let distance = countdownDate - nowTime;
     
@@ -31,11 +33,15 @@ const HotOffers = () => {
     
                 if(distance < 0){
                     clearInterval(interval.current);
+                    setTimerDays('00');
+                    setTimerHours('00');
+                    setTimerMinutes('00');
+                    setTimerSeconds('00');
                 }else{
-                    setTimerDays(days);
-                    setTimerHours(hours);
-                    setTimerMinutes(minutes);
-                    setTimerSeconds(seconds);
+                    setTimerDays(days < 10 ? `0${days}` : String(days));
+                    setTimerHours(hours < 10 ? `0${hours}` : String(hours));
+                    setTimerMinutes(minutes < 10 ? `0${minutes}` : String(minutes));
+                    setTimerSeconds(seconds < 10 ? `0${seconds}` : String(seconds));
                 }
             },1000)
         };
@@ -45,7 +51,7 @@ const HotOffers = () => {
             startTimer();
             return()=>{
                 // eslint-disable-next-line react-hooks/exhaustive-deps
-                clearInterval(interval.current)
+                if (interval.current) clearInterval(interval.current);
             };
         }, [activeMegaDeal]);
 
@@ -101,11 +107,11 @@ const HotOffers = () => {
                         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:gap-4">
                             <button className='inline-flex items-center justify-center gap-2 whitespace-nowrap ring-offset-[#ffffff] transition-all duration-300 focus-visible:outline-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled::pointer-event-none disabled::opacity-50 [&_svg]:pointer-event-none [&_svg]:size-4 [&_svg]:shrink-0 bg-gradient-pink text-[#ffffff] font-semibold shadow-pink hover:shadow-lg hover:scale-105 active:scale-100 h-12 sm:h-14 rounded-lg px-6 sm:px-10 text-sm sm:text-base group'>
                                 Shop Now
-                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right w-4 h-4 sm:w-5 sm:h-5 transition-transform group-hover:translate-x-1">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-arrow-right w-4 h-4 sm:w-5 sm:h-5 transition-transform group-hover:translate-x-1">
                                     <path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path>
                                 </svg>
                             </button>
-                            <button class="inline-flex items-center justify-center gap-2 whitespace-nowrap ring-offset-[#ffffff] transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:size-4 [&amp;_svg]:shrink-0 border-2 border-[#ff8f98] text-[#ff8f98] hover:bg-[#ff8f98] hover:text-[#ffffff] font-semibold h-12 sm:h-14 rounded-lg px-6 sm:px-10 text-sm sm:text-base">View All Deals</button>
+                            <button className="inline-flex items-center justify-center gap-2 whitespace-nowrap ring-offset-[#ffffff] transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 border-2 border-[#ff8f98] text-[#ff8f98] hover:bg-[#ff8f98] hover:text-[#ffffff] font-semibold h-12 sm:h-14 rounded-lg px-6 sm:px-10 text-sm sm:text-base">View All Deals</button>
                         </div>
                     </div>
 

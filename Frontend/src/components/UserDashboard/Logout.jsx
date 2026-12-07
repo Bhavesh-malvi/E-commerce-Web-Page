@@ -1,22 +1,16 @@
 import { useContext, useEffect } from "react";
 import { AppContext } from "../../context/AppContext";
 
-
-
 const Logout = () => {
-
-  const { setUser } = useContext(AppContext);
-
+  const { logout } = useContext(AppContext);
 
   useEffect(() => {
-
-    localStorage.removeItem("token");
-    setUser(null);
-
-    window.location.href = "/";
-
-  }, []);
-
+    const doLogout = async () => {
+      await logout();
+      window.location.href = "/";
+    };
+    doLogout();
+  }, [logout]);
 
   return <p>Logging out...</p>;
 };

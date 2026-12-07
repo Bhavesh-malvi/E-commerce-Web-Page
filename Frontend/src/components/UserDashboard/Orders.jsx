@@ -26,20 +26,20 @@ const Orders = () => {
   useEffect(() => {
     fetchOrders();
 
+    const handleOrderStatusUpdated = (data) => {
+      toast.success(data.message);
+      setOrders(prev => prev.map(order => 
+        order._id === data.orderId ? { ...order, orderStatus: data.status } : order
+      ));
+    };
+
     if (socket) {
-      socket.on("orderStatusUpdated", (data) => {
-        toast.success(data.message);
-        
-        // Update the specific order in state
-        setOrders(prev => prev.map(order => 
-          order._id === data.orderId ? { ...order, orderStatus: data.status } : order
-        ));
-      });
+      socket.on("orderStatusUpdated", handleOrderStatusUpdated);
     }
 
     return () => {
       if (socket) {
-        socket.off("orderStatusUpdated");
+        socket.off("orderStatusUpdated", handleOrderStatusUpdated);
       }
     };
   }, [socket]);

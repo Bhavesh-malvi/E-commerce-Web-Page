@@ -41,7 +41,7 @@ const AdminMegaDeals = () => {
   };
 
   const fetchProducts = async () => {
-    const res = await getAdminProducts();
+    const res = await getAdminProducts({ limit: 1000 });
     if (res?.success) setAllProducts(res.products);
   };
 

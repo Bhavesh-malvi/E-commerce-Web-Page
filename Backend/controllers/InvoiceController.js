@@ -11,7 +11,7 @@ import path from "path";
 export const generateInvoice = async (req,res)=>{
 try{
 
- const order = await Order.findById(req.params.id)
+ const order = await Order.findById(req.params.orderId || req.params.id)
   .populate("user","name email")
   .populate("items.product","seller");
 
@@ -142,7 +142,7 @@ export const downloadInvoice = async (req,res)=>{
 try{
 
  const invoice = await Invoice
-  .findById(req.params.id)
+  .findById(req.params.invoiceId || req.params.id)
   .populate("order","user");
 
 
@@ -169,7 +169,7 @@ try{
 
 
  // File exists?
- if(!fs.existsSync(invoice.pdfUrl)){
+ if(!invoice.pdfUrl || !fs.existsSync(invoice.pdfUrl)){
   return res.status(404).json({
    success:false,
    message:"File missing"

@@ -12,6 +12,10 @@ const Products = ({product}) => {
   const {truncateText, currency, convertPrice, wishlist, addToWishlist, removeFromWishlist, addToCart, user, setOpen} = useContext(AppContext)
   const navigate = useNavigate()
   const toast = useToast()
+  const [isHover, setIsHover] = useState(false)
+  const [isAddingToCart, setIsAddingToCart] = useState(false)
+
+  if (!product) return null;
 
   
   const isInWishlist = wishlist?.items?.some(item => 
@@ -34,9 +38,6 @@ const Products = ({product}) => {
       await addToWishlist(product._id);
     }
   };
-
-  const [isHover, setIsHover] = useState(false)
-  const [isAddingToCart, setIsAddingToCart] = useState(false)
 
 
   return (

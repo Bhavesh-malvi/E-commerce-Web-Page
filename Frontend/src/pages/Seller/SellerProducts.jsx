@@ -208,8 +208,8 @@ const SellerProducts = () => {
                     </td>
                     <td className="px-8 py-5">
                       <div className="flex flex-col">
-                         <span className="font-bold text-slate-800 text-sm">₹{product.price.toLocaleString()}</span>
-                         {product.discountPrice && (
+                         <span className="font-bold text-slate-800 text-sm">₹{(product.price ?? 0).toLocaleString()}</span>
+                         {product.discountPrice != null && (
                            <span className="text-[10px] font-bold text-emerald-500 uppercase tracking-widest">Sale: ₹{product.discountPrice.toLocaleString()}</span>
                          )}
                       </div>

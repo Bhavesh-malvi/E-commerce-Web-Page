@@ -21,7 +21,7 @@ const BlogData = ({data, dataFlow="second"}) => {
             <div className={`${dataFlow === "second" ? "pt-5" : ""}`}>
                 <h4 className="font-Cormorant text-lg font-semibold leading-tight line-clamp-2 group-hover:text-[#FF8F9C] transition-color">{data.title}</h4>
                 <p className="text-sm text-[#7c736a] mt-2 line-clamp-2">{data.desc}</p>
-                <div class="flex items-center gap-2 mt-3 text-xs text-[#7c736a]">
+                <div className="flex items-center gap-2 mt-3 text-xs text-[#7c736a]">
                     <span>{data.author}</span>
                     {dataFlow === "second" ? (
                         <>

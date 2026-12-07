@@ -1,11 +1,10 @@
-import React, { useState, useContext } from 'react'
+import React, { useState, useContext, useEffect, useRef } from 'react'
 import { IoCartOutline } from 'react-icons/io5'
 // eslint-disable-next-line no-unused-vars
 import { motion } from 'framer-motion'
 import { GiPaperBagFolded } from 'react-icons/gi'
 import { AppContext } from '../context/AppContext'
 import { useToast } from '../components/common/Toast'
-import { useEffect } from 'react'
 
 const cartVariants = {
   idle: { x: -30, scale: 1, rotateZ: 0, opacity: 1 },
@@ -27,14 +26,23 @@ const CartButton = ({ productId, variant, isDisabled }) => {
   const [showQty, setShowQty] = useState(false)
   const [qty, setQty] = useState(1)
   const CENTER_WAIT = 1000
+  const timersRef = useRef([])
+
+  useEffect(() => {
+    return () => {
+      timersRef.current.forEach(clearTimeout);
+      timersRef.current = [];
+    };
+  }, []);
 
   // Check if product is already in cart and set initial state
   useEffect(() => {
     if (cart && cart.items) {
       const cartItem = cart.items.find(item => {
+        if (!item?.product) return false;
         const itemProductId = typeof item.product === 'object' ? item.product._id : item.product;
-        const colorMatch = item.variant?.color === variant?.color;
-        const sizeMatch = item.variant?.size === variant?.size;
+        const colorMatch = (item.variant?.color || "") === (variant?.color || "");
+        const sizeMatch = (item.variant?.size || "") === (variant?.size || "");
         return itemProductId === productId && colorMatch && sizeMatch;
       });
       
@@ -45,9 +53,10 @@ const CartButton = ({ productId, variant, isDisabled }) => {
       } else {
         setShowQty(false);
         setQty(1);
+        setStage('idle');
       }
     }
-  }, [cart, productId]);
+  }, [cart, productId, variant?.color, variant?.size]);
 
   const handleClick = () => {
     if (!user) {
@@ -56,19 +65,24 @@ const CartButton = ({ productId, variant, isDisabled }) => {
     }
     if (stage !== 'idle' || isDisabled) return
 
+    timersRef.current.forEach(clearTimeout);
+    timersRef.current = [];
+
     setStage('back')
-    setTimeout(() => setStage('moveCenter'), 180)
-    setTimeout(() => setStage('straighten'), 550)
-    setTimeout(() => setStage('exit'), 420 + CENTER_WAIT)
-    setTimeout(async () => {
+    timersRef.current.push(setTimeout(() => setStage('moveCenter'), 180))
+    timersRef.current.push(setTimeout(() => setStage('straighten'), 550))
+    timersRef.current.push(setTimeout(() => setStage('exit'), 420 + CENTER_WAIT))
+    timersRef.current.push(setTimeout(async () => {
         setShowQty(true)
         const res = await addToCart(productId, 1, variant)
         if (res?.success) {
           toast.success('Added to cart!')
         } else {
+          setShowQty(false)
+          setStage('idle')
           toast.error(res?.message || 'Failed to add to cart')
         }
-    }, 1800)
+    }, 1800))
   }
 
   const handleDecrease = async () => {

@@ -4,7 +4,7 @@ import { assets } from '../assets/assets';
 import { IoIosHeartEmpty } from 'react-icons/io';
 import { HiMenuAlt3 } from 'react-icons/hi';
 import { IoClose } from 'react-icons/io5';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useContext } from 'react';
 import { AppContext } from '../context/AppContext';
 
@@ -14,20 +14,19 @@ const NavBar = () => {
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [searchTerm, setSearchTerm] = useState("");
     const navigate = useNavigate();
+    const location = useLocation();
 
     useEffect(() => {
+        if (!searchTerm.trim()) return;
         const timeoutId = setTimeout(() => {
-            if (searchTerm.trim()) {
-                navigate(`/search?keyword=${encodeURIComponent(searchTerm.trim())}`);
-            } else if (window.location.pathname === "/search") {
-                // Optional: If search cleared while on search page, maybe show all or go back?
-                // For now, let's just do nothing or maybe reset params
-                // navigate("/search"); 
+            const targetUrl = `/search?keyword=${encodeURIComponent(searchTerm.trim())}`;
+            if (`${location.pathname}${location.search}` !== targetUrl) {
+                navigate(targetUrl);
             }
-        }, 300); // 300ms debounce to prevent lag on every keystroke
+        }, 300);
 
         return () => clearTimeout(timeoutId);
-    }, [searchTerm, navigate]);
+    }, [searchTerm]);
 
     // Handle initial close of mobile menu if needed, but usually search is separate
     
@@ -122,7 +121,7 @@ const NavBar = () => {
                             (() => {
                                 let avatarUrl = user.avatar?.url || (typeof user.avatar === 'string' && user.avatar);
                                 if (avatarUrl && !avatarUrl.startsWith('http')) {
-                                    const baseUrl = import.meta.env.VITE_BACKEND_URL.replace('/api', '');
+                                    const baseUrl = (import.meta.env.VITE_BACKEND_URL || "http://localhost:5000").replace('/api', '');
                                     avatarUrl = `${baseUrl}/${avatarUrl}`;
                                 }
                                 return avatarUrl ? 

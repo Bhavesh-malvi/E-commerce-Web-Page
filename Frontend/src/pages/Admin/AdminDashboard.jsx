@@ -116,14 +116,14 @@ const AdminDashboard = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
                 <StatCard 
                     title="Gross Revenue" 
-                    value={formatCurrency(stats.revenue.total)} 
+                    value={formatCurrency(stats?.revenue?.total || 0)} 
                     icon={<FaDollarSign />} 
                     color="green" 
                     trend="+12.5%" 
                 />
                 <StatCard 
                     title="Platform Income" 
-                    value={formatCurrency(stats.revenue.admin)} 
+                    value={formatCurrency(stats?.revenue?.admin || 0)} 
                     icon={<FaChartLine />} 
                     color="purple" 
                     trend="+8.2%" 
@@ -180,7 +180,7 @@ const AdminDashboard = () => {
                                     axisLine={false} 
                                     tickLine={false} 
                                     tick={{fontSize: 10, fill: '#64748b', fontWeight: 600}} 
-                                    tickFormatter={(val) => range === 'year' ? val : val.split('-').slice(1).join('/')}
+                                    tickFormatter={(val) => range === 'year' ? val : (typeof val === 'string' ? val.split('-').slice(1).join('/') : val)}
                                 />
                                 <YAxis axisLine={false} tickLine={false} tick={{fontSize: 10, fill: '#64748b', fontWeight: 600}} />
                                 <Tooltip 
@@ -215,7 +215,7 @@ const AdminDashboard = () => {
                                     contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)' }}
                                 />
                                 <Bar dataKey="commission" radius={[4, 4, 4, 4]} barSize={20}>
-                                    {analytics.topSellers.map((entry, index) => (
+                                    {(analytics?.topSellers || []).map((entry, index) => (
                                         <Cell key={`cell-${index}`} fill={index % 2 === 0 ? '#8b5cf6' : '#ec4899'} />
                                     ))}
                                 </Bar>
@@ -244,7 +244,7 @@ const AdminDashboard = () => {
                                     axisLine={false} 
                                     tickLine={false} 
                                     tick={{fontSize: 10, fill: '#64748b', fontWeight: 600}} 
-                                    tickFormatter={(val) => range === 'year' ? val : val.split('-').slice(2).join('/')}
+                                    tickFormatter={(val) => range === 'year' ? val : (typeof val === 'string' ? val.split('-').slice(2).join('/') : val)}
                                 />
                                 <YAxis axisLine={false} tickLine={false} tick={{fontSize: 10, fill: '#64748b', fontWeight: 600}} />
                                 <Tooltip 

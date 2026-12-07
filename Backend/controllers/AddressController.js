@@ -136,15 +136,6 @@ export const updateAddress = async (req,res)=>{
     } = req.body;
 
 
-    // Reset old default
-    if(isDefault){
-      await Address.updateMany(
-        { user:req.user._id },
-        { isDefault:false }
-      );
-    }
-
-
     address.name = name || address.name;
     address.phone = phone || address.phone;
     address.street = street || address.street;
@@ -155,6 +146,15 @@ export const updateAddress = async (req,res)=>{
     address.label = label || address.label;
     address.isDefault = isDefault ?? address.isDefault;
 
+    await address.validate();
+
+    // Reset old default only after validation succeeds
+    if (isDefault) {
+      await Address.updateMany(
+        { user: req.user._id, _id: { $ne: address._id } },
+        { isDefault: false }
+      );
+    }
 
     await address.save();
 

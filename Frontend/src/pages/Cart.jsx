@@ -45,7 +45,7 @@ const Cart = () => {
         );
     }
 
-    if (!cart || cart.items.length === 0) {
+    if (!cart || !cart.items || cart.items.length === 0) {
         return (
             <div className="min-h-[70vh] flex flex-col items-center justify-center py-20">
                 <div className="w-32 h-32 bg-gray-100 rounded-full flex items-center justify-center mb-6">

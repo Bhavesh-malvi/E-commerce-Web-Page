@@ -17,7 +17,8 @@ export const detectSpam = (text = "") => {
   ];
 
   badWords.forEach(word => {
-    if (msg.includes(word)) score += 2;
+    const wordRegex = new RegExp(`\\b${word}\\b`, "i");
+    if (wordRegex.test(msg)) score += 2;
   });
 
 
@@ -43,11 +44,11 @@ export const detectSpam = (text = "") => {
 
 
   // ================= REPEATED TEXT =================
-  const words = msg.split(" ");
+  const words = msg.split(/\s+/).filter(Boolean);
 
   const unique = new Set(words);
 
-  if (unique.size / words.length < 0.6) {
+  if (words.length > 0 && unique.size / words.length < 0.6) {
     score += 2;
   }
 

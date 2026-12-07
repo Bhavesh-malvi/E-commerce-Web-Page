@@ -295,11 +295,11 @@ const Checkout = () => {
               <h2 className="text-2xl font-black text-gray-900 mb-8 relative">Order Summary</h2>
               
               <div className="space-y-5 mb-8 max-h-[40vh] overflow-y-auto pr-4 custom-scrollbar relative">
-                {cart?.items.map((item, i) => {
+                {cart?.items?.filter(item => item?.product).map((item, i) => {
                   const variantImage = item.variant?.color 
                     ? item.product?.variants?.find(v => v.color === item.variant.color)?.images?.[0]?.url
                     : null;
-                  const displayImage = variantImage || item.product.mainImages?.[0]?.url;
+                  const displayImage = variantImage || item.product?.mainImages?.[0]?.url;
 
                   return (
                   <div key={i} className="flex gap-5 items-center group">
@@ -307,7 +307,7 @@ const Checkout = () => {
                       <img src={displayImage} alt="" className="w-full h-full object-cover" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="font-bold text-gray-900 text-sm line-clamp-1 leading-tight">{item.product.name}</p>
+                      <p className="font-bold text-gray-900 text-sm line-clamp-1 leading-tight">{item.product?.name}</p>
                       
                       {item.variant && (item.variant.color || item.variant.size) && (
                         <div className="flex items-center gap-2 mt-1 px-1">
@@ -387,7 +387,7 @@ const Checkout = () => {
                 </div>
                  <div className="flex justify-between text-xs font-bold uppercase tracking-widest">
                   <span>Shipping</span>
-                  <span>{shippingPrice === 0 ? <span className="text-green-600">FREE</span> : <span className="text-gray-900">₹${shippingPrice}</span>}</span>
+                  <span>{shippingPrice === 0 ? <span className="text-green-600">FREE</span> : <span className="text-gray-900">₹{shippingPrice}</span>}</span>
                 </div>
                 
                 {appliedCoupon && (

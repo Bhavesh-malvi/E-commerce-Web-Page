@@ -96,8 +96,8 @@ export const verifySeller = async (req, res) => {
     await seller.save();
 
 
-    await User.findByIdAndUpdate(
-      seller.user,
+    await User.findOneAndUpdate(
+      { _id: seller.user, role: { $ne: "admin" } },
       { role: "seller" }
     );
 
@@ -183,7 +183,7 @@ export const updateSellerProfile = async (req, res) => {
     
     if (address) {
       seller.address = {
-        ...seller.address.toObject(),
+        ...(seller.address ? seller.address.toObject() : {}),
         ...address
       };
     }

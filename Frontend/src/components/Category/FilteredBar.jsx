@@ -14,7 +14,7 @@ const FilteredBar = ({ isMobile = false }) => {
 
     // FILTER STATES
     const [search, setSearch] = useState("")
-    const [price, setPrice] = useState(10000)
+    const [price, setPrice] = useState(100000)
     const [ratings, setRatings] = useState([])
     const [sale, setSale] = useState(false)
     const [isNew, setIsNew] = useState(false)
@@ -39,10 +39,10 @@ const FilteredBar = ({ isMobile = false }) => {
             )
         }
 
-        // 💰 Price
+        // 💰 Price (respect activeDeal)
         const maxPrice = Number(price);
         data = data.filter(p => {
-            const finalPrice = Number(p.discountPrice || p.offerPrice || p.price || 0);
+            const finalPrice = Number(p.activeDeal?.dealDiscount || p.discountPrice || p.offerPrice || p.price || 0);
             return finalPrice <= maxPrice;
         })
 

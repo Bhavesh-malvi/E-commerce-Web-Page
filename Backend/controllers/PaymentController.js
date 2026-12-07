@@ -22,6 +22,7 @@ export const verifyStripePayment = async (req, res) => {
 
 
     if ((!paymentIntentId && !sessionId) || !orderId) {
+      await session.abortTransaction();
       return res.status(400).json({
         success: false,
         message: "Missing fields"
@@ -29,17 +30,27 @@ export const verifyStripePayment = async (req, res) => {
     }
 
     let intentId = paymentIntentId;
+    let checkoutSession = null;
 
     // Retrieve Intent ID from Session if provided
     if (sessionId) {
-      const session = await stripe.checkout.sessions.retrieve(sessionId);
-      if(session.payment_status === 'paid'){
-          intentId = session.payment_intent;
+      checkoutSession = await stripe.checkout.sessions.retrieve(sessionId);
+      if (checkoutSession.payment_status === 'paid') {
+          intentId = checkoutSession.payment_intent;
       } else {
+         await session.abortTransaction();
          return res.status(400).json({
             success: false,
             message: "Payment not completed"
          });
+      }
+
+      if (checkoutSession.metadata?.orderId && checkoutSession.metadata.orderId !== orderId) {
+        await session.abortTransaction();
+        return res.status(403).json({
+          success: false,
+          message: "Payment session does not match order"
+        });
       }
     }
 
@@ -50,6 +61,7 @@ export const verifyStripePayment = async (req, res) => {
 
 
     if (intent.status !== "succeeded") {
+      await session.abortTransaction();
       return res.status(400).json({
         success: false,
         message: "Payment failed"
@@ -64,9 +76,29 @@ export const verifyStripePayment = async (req, res) => {
 
 
     if (!order) {
+      await session.abortTransaction();
       return res.status(404).json({
         success: false,
         message: "Order not found"
+      });
+    }
+
+    // Ownership check
+    if (order.user.toString() !== req.user._id.toString() && req.user.role !== "admin") {
+      await session.abortTransaction();
+      return res.status(403).json({
+        success: false,
+        message: "Unauthorized"
+      });
+    }
+
+    // Amount check (paisa tolerance of 100 paisa / 1 INR for rounding)
+    const expectedPaisa = Math.round(order.totalPrice * 100);
+    if (Math.abs((intent.amount_received || 0) - expectedPaisa) > 100) {
+      await session.abortTransaction();
+      return res.status(400).json({
+        success: false,
+        message: "Payment amount mismatch"
       });
     }
 

@@ -293,7 +293,13 @@ const ProductForm = ({ initialData = null, isEdit = false }) => {
     setFormData(prev => {
       const newVariants = [...prev.variants];
       const variant = { ...newVariants[variantIndex] };
-      variant.variantImages = variant.variantImages.filter((_, i) => i !== imageIndex);
+      const removedItem = variant.variantImages?.[imageIndex];
+      variant.variantImages = (variant.variantImages || []).filter((_, i) => i !== imageIndex);
+      if (variant.images && removedItem?.url) {
+        variant.images = variant.images.filter(img => img.url !== removedItem.url);
+      } else if (variant.images && !removedItem?.file) {
+        variant.images = variant.images.filter((_, i) => i !== imageIndex);
+      }
       newVariants[variantIndex] = variant;
       return { ...prev, variants: newVariants };
     });
@@ -425,7 +431,14 @@ const ProductForm = ({ initialData = null, isEdit = false }) => {
         }
       });
 
-      // Images
+      // Images (preserve kept existing main images in edit mode + append new files)
+      if (isEdit) {
+        const existingMainImages = images
+          .filter(img => !img.file && (img.url || img.preview))
+          .map(img => ({ public_id: img.public_id || "", url: img.url || img.preview }));
+        submitData.append('existingMainImages', JSON.stringify(existingMainImages));
+      }
+
       images.forEach((img) => {
         if (img.file) {
           submitData.append('images', img.file);

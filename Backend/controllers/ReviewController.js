@@ -115,12 +115,14 @@ export const addReview = async (req, res) => {
 
     product.numOfReviews = validReviews.length;
 
-    product.ratings = Number(
-      (
-        validReviews.reduce((a, c) => a + c.rating, 0) /
-        product.numOfReviews
-      ).toFixed(1)
-    );
+    product.ratings = validReviews.length > 0
+      ? Number(
+          (
+            validReviews.reduce((a, c) => a + c.rating, 0) /
+            validReviews.length
+          ).toFixed(1)
+        )
+      : 0;
 
 
     await product.save();
@@ -195,7 +197,7 @@ export const updateReview = async (req, res) => {
     const { rating, title, comment } = req.body;
 
 
-    if (rating && (rating < 1 || rating > 5)) {
+    if (rating !== undefined && (Number(rating) < 1 || Number(rating) > 5)) {
       return res.status(400).json({
         success: false,
         message: "Invalid rating"
@@ -235,7 +237,7 @@ export const updateReview = async (req, res) => {
 
 
     if (title) review.title = title;
-    if (rating) review.rating = rating;
+    if (rating !== undefined) review.rating = Number(rating);
 
     review.editedAt = Date.now();
 
@@ -244,12 +246,15 @@ export const updateReview = async (req, res) => {
     const validReviews =
       product.reviews.filter(r => !r.isSpam);
 
-    product.ratings = Number(
-      (
-        validReviews.reduce((a, c) => a + c.rating, 0) /
-        validReviews.length
-      ).toFixed(1)
-    );
+    product.numOfReviews = validReviews.length;
+    product.ratings = validReviews.length > 0
+      ? Number(
+          (
+            validReviews.reduce((a, c) => a + c.rating, 0) /
+            validReviews.length
+          ).toFixed(1)
+        )
+      : 0;
 
 
     await product.save();

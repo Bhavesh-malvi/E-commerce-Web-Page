@@ -55,18 +55,9 @@ const interestSchema = new mongoose.Schema({
 
 
 
-// Fast lookup
-interestSchema.index({ user:1 });
-
-
-
-
-// Auto update activity
-interestSchema.pre("save",function(next){
-
- this.lastActivity = Date.now();
- next();
-
+// Auto update activity (Mongoose 9 compatible)
+interestSchema.pre("save", function () {
+  this.lastActivity = Date.now();
 });
 
 

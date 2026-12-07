@@ -33,6 +33,7 @@ import megaDealRouter from "./routes/MegaDealRoute.js";
 import bannerRouter from "./routes/BannerRoute.js";
 import walletRouter from "./routes/WalletRoute.js";
 import uploadRouter from "./routes/UploadRoute.js";
+import { homeData } from "./controllers/HomeController.js";
 
 // Middleware
 import errorHandler from "./middleware/errorHandler.js";
@@ -46,34 +47,34 @@ const allowedOrigins = [
   "https://e-commerce-web-page-yekr.vercel.app"
 ].filter(Boolean);
 
+const isOriginAllowed = (origin) => {
+  if (!origin) return true;
+  if (allowedOrigins.includes(origin)) return true;
+  // Allow only preview deployments belonging to this frontend project
+  if (/^https:\/\/e-commerce-web-page(-[a-z0-9-]+)?\.vercel\.app$/i.test(origin)) {
+    return true;
+  }
+  return false;
+};
+
 const app = express();
 // Enable trust proxy for rate limiting behind proxies (Render, Vercel, etc.)
-app.set("trust proxy", 1); 
+app.set("trust proxy", 1);
+
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: "cross-origin" }
+}));
 
 const server = http.createServer(app);
-
-// ================= DATABASE CONNECTION =================
-// Ensure DB is connected for every request in Vercel environment
-app.use(async (req, res, next) => {
-  await connectDB();
-  next();
-});
-
-
 
 // ================= CORS =================
 app.use(cors({
   origin: (origin, callback) => {
-    // Check if origin is allowed
-    const isAllowed = !origin || 
-                      allowedOrigins.includes(origin) || 
-                      origin.endsWith(".vercel.app"); // Allow all Vercel previews
-
-    if (isAllowed) {
+    if (isOriginAllowed(origin)) {
       callback(null, true);
     } else {
       console.log(`❌ CORS Blocked Origin: ${origin}`);
-      callback(new Error('Not allowed by CORS'));
+      callback(new Error("Not allowed by CORS"));
     }
   },
   credentials: true
@@ -82,11 +83,8 @@ app.use(cors({
 const io = new Server(server, {
   cors: {
     origin: (origin, callback) => {
-      const isAllowed = !origin || 
-                        allowedOrigins.includes(origin) || 
-                        origin.endsWith(".vercel.app");
-      if(isAllowed) callback(null, true);
-      else callback(new Error('Not allowed by CORS'));
+      if (isOriginAllowed(origin)) callback(null, true);
+      else callback(new Error("Not allowed by CORS"));
     },
     credentials: true,
   },
@@ -113,21 +111,43 @@ app.get("/", (req, res) => {
   });
 });
 
-app.get("/health", (req, res)=>{
+app.get("/health", async (req, res) => {
+  if (req.query.db === "1") {
+    try {
+      await connectDB();
+    } catch (err) {
+      return res.status(503).json({ status: "degraded", db: "disconnected" });
+    }
+  }
   res.json({
-    status:"ok",
+    status: "ok",
     uptime: process.uptime(),
     memory: process.memoryUsage(),
   });
+});
+
+/* ================= DATABASE CONNECTION FOR API ================= */
+app.use("/api", async (req, res, next) => {
+  try {
+    await connectDB();
+    next();
+  } catch (err) {
+    console.error("DB Middleware Error:", err.message);
+    res.status(503).json({
+      success: false,
+      message: "Database temporarily unavailable. Please retry."
+    });
+  }
 });
 
 /* ================= ROUTES ================= */
 
 app.use('/uploads', express.static('uploads')); // Serve uploaded images
 
-app.use("/api",apiLimiter);
+app.use("/api", apiLimiter);
 
-app.use("/api/auth",authLimiter, userRouter);
+app.get("/api/home", homeData);
+app.use("/api/auth", authLimiter, userRouter);
 app.use("/api/product", productRouter);
 app.use("/api/cart", cartRouter);
 app.use("/api/order", orderRouter);
@@ -186,17 +206,17 @@ export { io };
 
 const PORT = process.env.PORT || 5000;
 
-// Local Development Server
-if (process.env.NODE_ENV !== "production") {
+// Persistent Node Server (Local dev, Render, Railway, EC2, etc. - skipped on Vercel serverless)
+if (!process.env.VERCEL) {
   const startServer = async () => {
     try {
       await connectDB();
       server.listen(PORT, () => {
         console.log(`
 =================================
- 🚀 Local Server Started
+ 🚀 Server Started
  🌍 http://localhost:${PORT}
- 📦 Mode: ${process.env.NODE_ENV}
+ 📦 Mode: ${process.env.NODE_ENV || "development"}
 =================================
         `);
       });

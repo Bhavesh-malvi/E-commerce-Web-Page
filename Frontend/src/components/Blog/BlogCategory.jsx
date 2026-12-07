@@ -30,9 +30,9 @@ const BlogCategoryData = () => {
                 </div>
 
                 <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-8 lh:gap-10">
-                    {BlogCategory.filter((p)=> filteredData === "All"  || p.Category === filteredData).map((data)=>{
+                    {BlogCategory.filter((p)=> filteredData === "All"  || p.Category === filteredData).map((data, idx)=>{
                         return(
-                            <BlogData data={data} dataFlow={"second"} />
+                            <BlogData key={data.id || data.title || idx} data={data} dataFlow={"second"} />
                         )
                     })}
                 </div>

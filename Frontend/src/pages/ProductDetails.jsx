@@ -105,6 +105,11 @@ const ProductDetails = () => {
       return;
     }
 
+    if (availableSizes.length > 0 && !selectedSize) {
+      toast.error("Please select a size");
+      return;
+    }
+
     try {
       const res = await addToCart(product._id, 1, { ...selectedVariant, size: selectedSize });
       if (res?.success) {
@@ -348,7 +353,7 @@ const ProductDetails = () => {
                     ))}
                   </div>
                 </div>
-              )}z
+              )}
 
               {/* Stock Status with Progress Bar */}
               {(() => {
@@ -459,7 +464,7 @@ const ProductDetails = () => {
           </h1>
           
           <div className="space-y-8 sm:space-y-10">
-            {product.descriptionBlocks
+            {[...product.descriptionBlocks]
               .sort((a, b) => (a.order || 0) - (b.order || 0))
               .map((block, idx) => (
                 <div key={idx} className="description-block">

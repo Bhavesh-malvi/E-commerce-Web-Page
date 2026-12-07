@@ -1,5 +1,5 @@
-import React, { useState, useRef } from 'react';
-import { FaCloudUploadAlt, FaTimes, FaImage } from 'react-icons/fa';
+import React, { useState, useRef, useEffect } from 'react';
+import { FaCloudUploadAlt, FaTimes } from 'react-icons/fa';
 
 const ImageUpload = ({ 
   images = [], 
@@ -10,6 +10,10 @@ const ImageUpload = ({
   const [previews, setPreviews] = useState(images);
   const [dragActive, setDragActive] = useState(false);
   const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    setPreviews(images);
+  }, [images]);
 
   const handleFiles = (files) => {
     const fileArray = Array.from(files);
@@ -38,17 +42,20 @@ const ImageUpload = ({
       validFiles.push(file);
     });
 
-    // Create previews
-    validFiles.forEach(file => {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setPreviews(prev => {
-          const newPreviews = [...prev, { file, preview: reader.result }];
-          onChange(newPreviews);
-          return newPreviews;
-        });
-      };
-      reader.readAsDataURL(file);
+    // Create previews without calling parent setState inside updater
+    Promise.all(
+      validFiles.map(
+        (file) =>
+          new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve({ file, preview: reader.result });
+            reader.readAsDataURL(file);
+          })
+      )
+    ).then((loaded) => {
+      const next = [...previews, ...loaded];
+      setPreviews(next);
+      onChange?.(next);
     });
   };
 
@@ -79,11 +86,9 @@ const ImageUpload = ({
   };
 
   const removeImage = (index) => {
-    setPreviews(prev => {
-      const newPreviews = prev.filter((_, i) => i !== index);
-      onChange(newPreviews);
-      return newPreviews;
-    });
+    const newPreviews = previews.filter((_, i) => i !== index);
+    setPreviews(newPreviews);
+    onChange?.(newPreviews);
   };
 
   return (

@@ -441,13 +441,15 @@ export const getAllSellers = async (req,res)=>{
 export const getAllProducts = async (req, res) => {
   try {
     const { page = 1, limit = 50 } = req.query;
-    const skip = (page - 1) * limit;
+    const safePage = Math.max(1, Number(page) || 1);
+    const safeLimit = Math.max(1, Math.min(1000, Number(limit) || 50));
+    const skip = (safePage - 1) * safeLimit;
 
     const products = await Product.find({})
       .populate("seller", "shopName user")
       .sort({ createdAt: -1 })
       .skip(skip)
-      .limit(Number(limit));
+      .limit(safeLimit);
 
     const total = await Product.countDocuments({});
 
@@ -455,8 +457,8 @@ export const getAllProducts = async (req, res) => {
       success: true,
       products,
       total,
-      page: Number(page),
-      pages: Math.ceil(total / limit)
+      page: safePage,
+      pages: Math.ceil(total / safeLimit)
     });
   } catch (error) {
     res.status(500).json({ success: false, message: "Failed to fetch products" });
@@ -528,6 +530,10 @@ export const toggleBlockUser = async (req, res) => {
 // Delete User
 export const deleteUser = async (req, res) => {
   try {
+    if (req.params.id === req.user._id.toString()) {
+      return res.status(400).json({ success: false, message: "Cannot delete your own admin account" });
+    }
+
     const user = await User.findById(req.params.id);
     
     if (!user) {

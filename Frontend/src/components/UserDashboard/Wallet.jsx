@@ -9,6 +9,7 @@ const Wallet = () => {
     const { currency, convertPrice } = useContext(AppContext);
     const [wallet, setWallet] = useState({ balance: 0, transactions: [] });
     const [amount, setAmount] = useState('');
+    const [upiId, setUpiId] = useState('');
     const [loading, setLoading] = useState(false);
     const toast = useToast();
 
@@ -29,17 +30,20 @@ const Wallet = () => {
 
     const handleWithdraw = async (e) => {
         e.preventDefault();
-        if (!amount || amount <= 0) return toast.error("Enter valid amount");
-        if (amount > wallet.balance) return toast.error("Insufficient balance");
+        const numericAmount = Number(amount);
+        if (!Number.isFinite(numericAmount) || numericAmount <= 0) return toast.error("Enter valid amount");
+        if (numericAmount > wallet.balance) return toast.error("Insufficient balance");
+        if (!upiId.trim()) return toast.error("Enter valid UPI ID");
 
         setLoading(true);
         try {
-            const res = await API.post('/wallet/withdraw', { amount, upiId: "user@upi" }); // Hardcoded for now, can ask input
+            const res = await API.post('/wallet/withdraw', { amount: numericAmount, upiId: upiId.trim() });
             if (res.data.success) {
                 toast.success(res.data.message);
                 setWallet(prev => ({ ...prev, balance: res.data.balance }));
                 setAmount('');
-                fetchWallet(); // Refresh to show new transaction
+                setUpiId('');
+                fetchWallet();
             } else {
                 toast.error(res.data.message);
             }
@@ -78,15 +82,27 @@ const Wallet = () => {
                 <h3 className="font-bold text-gray-900 mb-4 flex items-center gap-2">
                     <FaMoneyBillWave className="text-green-500" /> Withdraw Funds
                 </h3>
-                <form onSubmit={handleWithdraw} className="flex gap-4 items-end">
+                <form onSubmit={handleWithdraw} className="flex flex-col sm:flex-row gap-4 items-stretch sm:items-end">
                     <div className="flex-1 space-y-2">
                         <label className="text-xs font-bold text-gray-500 uppercase">Amount</label>
                         <input 
                             type="number" 
+                            min="1"
+                            step="any"
                             value={amount} 
                             onChange={(e) => setAmount(e.target.value)} 
                             placeholder="0.00" 
                             className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 font-bold text-gray-900 outline-none focus:border-[#FF8F9C] transition-colors"
+                        />
+                    </div>
+                    <div className="flex-1 space-y-2">
+                        <label className="text-xs font-bold text-gray-500 uppercase">UPI ID</label>
+                        <input 
+                            type="text" 
+                            value={upiId} 
+                            onChange={(e) => setUpiId(e.target.value)} 
+                            placeholder="name@upi" 
+                            className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 font-medium text-gray-900 outline-none focus:border-[#FF8F9C] transition-colors"
                         />
                     </div>
                     <button 

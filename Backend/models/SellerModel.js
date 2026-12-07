@@ -112,8 +112,4 @@ const sellerSchema = new mongoose.Schema({
 
 
 
-// Index
-sellerSchema.index({ user:1 });
-
-
 export default mongoose.model("Seller",sellerSchema);

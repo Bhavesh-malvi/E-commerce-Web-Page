@@ -23,30 +23,41 @@ export const getWallet = async (req, res) => {
 // ================= WITHDRAW REQUEST =================
 export const withdrawRequest = async (req, res) => {
   try {
-    const { amount, upiId, accountInfo } = req.body;
-    
-    const user = await User.findById(req.user._id);
+    const { amount, upiId } = req.body;
+    const withdrawAmount = Number(amount);
 
-    if (amount > user.wallet.balance) {
-      return res.status(400).json({ success: false, message: "Insufficient balance" });
+    if (!Number.isFinite(withdrawAmount) || withdrawAmount <= 0) {
+      return res.status(400).json({ success: false, message: "Invalid withdrawal amount" });
     }
 
-    // Deduct balance
-    user.wallet.balance -= Number(amount);
-    
-    user.wallet.transactions.push({
-      amount: Number(amount),
-      type: "debit",
-      description: `Withdrawal request to ${upiId || 'Bank Account'}`,
-      date: new Date()
-    });
+    // Atomic conditional debit prevents negative exploit & concurrent double-withdrawals
+    const updatedUser = await User.findOneAndUpdate(
+      {
+        _id: req.user._id,
+        "wallet.balance": { $gte: withdrawAmount }
+      },
+      {
+        $inc: { "wallet.balance": -withdrawAmount },
+        $push: {
+          "wallet.transactions": {
+            amount: withdrawAmount,
+            type: "debit",
+            description: `Withdrawal request to ${upiId || "Bank Account"}`,
+            date: new Date()
+          }
+        }
+      },
+      { new: true }
+    );
 
-    await user.save();
+    if (!updatedUser) {
+      return res.status(400).json({ success: false, message: "Insufficient balance" });
+    }
 
     res.json({
       success: true,
       message: "Withdrawal request submitted successfully",
-      balance: user.wallet.balance
+      balance: updatedUser.wallet.balance
     });
   } catch (error) {
     res.status(500).json({ success: false, message: "Server error" });

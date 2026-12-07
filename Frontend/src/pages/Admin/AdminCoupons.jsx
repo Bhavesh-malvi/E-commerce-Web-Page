@@ -174,7 +174,6 @@ const AdminCoupons = () => {
                 <input
                   type="text"
                   required
-                  uppercase="true"
                   className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 outline-none uppercase font-mono"
                   placeholder="e.g. SAVE20"
                   value={formData.code}

@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import crypto from "crypto";
 
 const invoiceSchema = new mongoose.Schema({
 
@@ -98,17 +99,11 @@ invoiceSchema.index({ seller:1 });
 
 
 
-// Auto Invoice No
-invoiceSchema.pre("save",function(next){
-
- if(!this.invoiceNumber){
-
-  this.invoiceNumber =
-   "INV-" + Date.now();
-
- }
-
- next();
+// Auto Invoice No (Mongoose 9 compatible)
+invoiceSchema.pre("save", function () {
+  if (!this.invoiceNumber) {
+    this.invoiceNumber = `INV-${Date.now()}-${crypto.randomBytes(2).toString("hex").toUpperCase()}`;
+  }
 });
 
 

@@ -149,7 +149,7 @@ const productSchema = new mongoose.Schema({
       colorCode:String,  // e.g. "#FF0000"
       sizes:[String],
       price:Number,      // Override base price
-      stock:Number,
+      stock:{ type:Number, min:0 },
       sold:{ type:Number, default:0 },
       images:[
         {
@@ -240,7 +240,7 @@ const productSchema = new mongoose.Schema({
 
   createdBy:{
     type:mongoose.Schema.Types.ObjectId,
-    ref:"Admin"
+    ref:"User"
   },
 
   isActive:{ type:Boolean, default:true },
@@ -254,13 +254,15 @@ const productSchema = new mongoose.Schema({
   ]
 
 },{
-  timestamps:true
+  timestamps:true,
+  suppressReservedKeysWarning:true
 });
 
 
 
 
 // INDEXES
+productSchema.index({ isActive:1, status:1, createdAt:-1 });
 productSchema.index({ seller:1 });
 productSchema.index({ 
   name: "text", 

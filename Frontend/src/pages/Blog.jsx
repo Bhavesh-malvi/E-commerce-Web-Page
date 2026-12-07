@@ -40,8 +40,8 @@ const Blog = () => {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                    {trending.map((items)=>(
-                        <div className="group flex gap-4 p-4 rounded-lg hover:shadow-lg transition-all duration-300 cursor-pointer">
+                    {trending.map((items, idx)=>(
+                        <div key={items.id || idx} className="group flex gap-4 p-4 rounded-lg hover:shadow-lg transition-all duration-300 cursor-pointer">
                             <span className='font-Cormorant text-4xl font-bold text-[#FF8F9C]/30 group-hover:text-[#FF8F9C] transition-color'>{items.id}</span>
                             <div className="flex-1 min-w-0">
                                 <span className='text-xs font-semibold tracking-widest uppercase text-[#FF8F9C] mb-2 block'>{items.title}</span>
@@ -81,7 +81,7 @@ const Blog = () => {
                                 <h3 className='font-Cormorant text-2xl md:text-4xl font-semibold text-[#fcfaf8] leading-tight mb-4 group-hover:text-[#FF8F9C]/50 transition-color'>The Ultimate Watch Guide for the Modern Gentleman</h3>
                                 <p className='text-[#fcfaf8]/80 text-sm md:text-base mb-4 max-w-lg line-clamp-2'>From dress watches to sports chronographs, discover the timepieces that define sophisticated style.</p>
 
-                                <div class="flex items-center gap-4 text-xs text-[#fcfaf8]/70">
+                                <div className="flex items-center gap-4 text-xs text-[#fcfaf8]/70">
                                     <span>Marcus Wong</span>
                                     <span>•</span>
                                     <span>Jan 17, 2025</span>
@@ -159,9 +159,9 @@ const Blog = () => {
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6">
-                            {BlogCategory.filter((p)=> p.Category === "jewelry").slice(0,4).map((data)=>{
+                            {BlogCategory.filter((p)=> p.Category === "jewelry").slice(0,4).map((data, idx)=>{
                                 return(
-                                    <BlogData data={data} dataFlow={"first"} />
+                                    <BlogData key={data.id || data.title || idx} data={data} dataFlow={"first"} />
                                 )
                             })}
                         </div>
@@ -174,9 +174,9 @@ const Blog = () => {
                         </div>
 
                         <div className="grid md:grid-cols-4 gap-6">
-                            {BlogCategory.filter((p)=> p.Category === "women").slice(0,4).map((data)=>{
+                            {BlogCategory.filter((p)=> p.Category === "women").slice(0,4).map((data, idx)=>{
                                 return(
-                                    <BlogData data={data} dataFlow={"first"} />
+                                    <BlogData key={data.id || data.title || idx} data={data} dataFlow={"first"} />
                                 )
                             })}
                         </div>
@@ -189,9 +189,9 @@ const Blog = () => {
                         </div>
 
                         <div className="grid md:grid-cols-4 gap-6">
-                            {BlogCategory.filter((p)=> p.Category === "men").slice(0,4).map((data)=>{
+                            {BlogCategory.filter((p)=> p.Category === "men").slice(0,4).map((data, idx)=>{
                                 return(
-                                    <BlogData data={data} dataFlow={"first"} />
+                                    <BlogData key={data.id || data.title || idx} data={data} dataFlow={"first"} />
                                 )
                             })}
                         </div>
@@ -204,9 +204,9 @@ const Blog = () => {
                         </div>
 
                         <div className="grid md:grid-cols-4 gap-6">
-                            {BlogCategory.filter((p)=> p.Category === "shoes").slice(0,4).map((data)=>{
+                            {BlogCategory.filter((p)=> p.Category === "shoes").slice(0,4).map((data, idx)=>{
                                 return(
-                                    <BlogData data={data} dataFlow={"first"} />
+                                    <BlogData key={data.id || data.title || idx} data={data} dataFlow={"first"} />
                                 )
                             })}
                         </div>

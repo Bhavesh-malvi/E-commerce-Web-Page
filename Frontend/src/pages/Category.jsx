@@ -1,4 +1,4 @@
-import React, { useEffect, useContext } from "react";
+import React, { useEffect, useState, useContext } from "react";
 import { assets } from "../assets/assets";
 import FilteredBar from "../components/Category/FilteredBar";
 import Products from "../components/Products";
@@ -11,9 +11,21 @@ const normalize = (value = "") =>
 const Category = () => {
   const { gender, category } = useParams();
   const { setBaseCategoryData, filteredData, products } = useContext(AppContext);
+  const [isMobileView, setIsMobileView] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth < 1024 : false
+  );
 
   useEffect(() => {
-    if (!products || products.length === 0) return;
+    const handleResize = () => setIsMobileView(window.innerWidth < 1024);
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
+
+  useEffect(() => {
+    if (!products || products.length === 0) {
+      setBaseCategoryData([]);
+      return;
+    }
 
     // 🗺️ Gender Mapping Table
     const genderMap = {
@@ -88,16 +100,19 @@ const Category = () => {
         />
 
         <div className="mt-6 sm:mt-8 md:mt-10 px-3 sm:px-0">
-            {/* Filter bar - horizontal on mobile, vertical sidebar on desktop */}
-            <div className="lg:hidden mb-6">
-                <FilteredBar isMobile={true} />
-            </div>
+            {/* Single responsive FilteredBar instance prevents dual-mount state conflict */}
+            {isMobileView && (
+              <div className="mb-6">
+                  <FilteredBar isMobile={true} />
+              </div>
+            )}
 
             <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 sm:gap-8">
-                {/* Desktop sidebar */}
-                <div className="hidden lg:block lg:sticky lg:top-0 lg:self-start">
-                    <FilteredBar isMobile={false} />
-                </div>
+                {!isMobileView && (
+                  <div className="lg:sticky lg:top-0 lg:self-start">
+                      <FilteredBar isMobile={false} />
+                  </div>
+                )}
 
                 {/* Products grid */}
                 <div className="lg:col-span-3 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6 md:gap-8 py-4 sm:py-6 md:py-8">

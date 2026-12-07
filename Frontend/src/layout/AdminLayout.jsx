@@ -18,14 +18,13 @@ import {
 const AdminLayout = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { setUser, user } = useContext(AppContext);
+  const { user, logout } = useContext(AppContext);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
   const isActive = (path) => location.pathname === path || location.pathname.startsWith(path + '/');
 
-  const handleLogout = () => {
-    localStorage.removeItem("token");
-    setUser(null);
+  const handleLogout = async () => {
+    await logout();
     navigate("/");
   };
 

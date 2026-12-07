@@ -43,11 +43,11 @@ router.post("/place", AuthUser, placeOrder);
 // My orders
 router.get("/my", AuthUser, myOrders);
 
-// Admin/Seller: Get All Orders
-router.get("/admin/all", AuthUser, IsSeller, getAllOrders);
+// Admin: Get All Orders
+router.get("/admin/all", AuthUser, AdminAuth, getAllOrders);
 
-// Invoice
-router.get("/invoice/:id", AuthUser, IsSeller, getInvoice);
+// Invoice (buyer, order seller, or admin - verified in controller)
+router.get("/invoice/:id", AuthUser, getInvoice);
 
 // Location Update (QR Scan - Public but uses Tracking ID)
 router.post("/location/update", updateLocationByTracking);

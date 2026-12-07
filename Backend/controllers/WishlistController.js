@@ -44,11 +44,11 @@ export const addToWishlist = async(req,res)=>{
   }else{
 
 
-   // Check duplicate
-   const exist = wishlist.items.find(i=>
+   // Check duplicate (compare variant fields deterministically)
+   const exist = wishlist.items.find(i =>
     i.product.toString() === product &&
-    JSON.stringify(i.variant) ===
-    JSON.stringify(variant)
+    (i.variant?.color || "") === (variant?.color || "") &&
+    (i.variant?.size || "") === (variant?.size || "")
    );
 
 

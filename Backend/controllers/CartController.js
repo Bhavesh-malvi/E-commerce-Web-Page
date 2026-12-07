@@ -8,13 +8,11 @@ import { updateInterest } from "../utils/updateInterest.js";
 export const addToCart = async (req, res) => {
   try {
 
-    const { productId, quantity = 1, variant } = req.body;
-    
-    console.log("ADD TO CART:", { productId, quantity, variant });
-
+    const { productId, variant } = req.body;
+    const quantity = Number(req.body.quantity ?? 1);
 
     // Validate
-    if (!productId || quantity < 1) {
+    if (!productId || !Number.isInteger(quantity) || quantity < 1) {
       return res.status(400).json({
         success: false,
         message: "Invalid product or quantity"
@@ -31,12 +29,20 @@ export const addToCart = async (req, res) => {
       });
     }
 
-    // Stock check
-    let targetStock = product.stock;
-    let variantPrice = product.discountPrice || product.price;
+    // Stock & effective price check (respecting activeDeal & variant price)
+    const now = new Date();
+    const hasActiveDeal =
+      product.activeDeal &&
+      product.activeDeal.dealDiscount != null &&
+      product.activeDeal.expiresAt &&
+      new Date(product.activeDeal.expiresAt) > now;
 
-    if (variant) {
-       // Match by color OR size (if one is provided) or both
+    let targetStock = product.stock;
+    let variantPrice = hasActiveDeal
+      ? product.activeDeal.dealDiscount
+      : (product.discountPrice ?? product.price);
+
+    if (variant && (variant.color || variant.size)) {
        const v = product.variants.find(v => {
           const colorMatch = !variant.color || v.color === variant.color;
           const sizeMatch = !variant.size || v.sizes?.includes(variant.size);
@@ -45,7 +51,9 @@ export const addToCart = async (req, res) => {
        
        if (v) {
           targetStock = v.stock;
-          if (v.price) variantPrice = v.price;
+          if (!hasActiveDeal && v.price != null && v.price > 0) {
+            variantPrice = v.price;
+          }
        }
     }
 
@@ -76,8 +84,8 @@ export const addToCart = async (req, res) => {
     // Check item exists with same variant
     const index = cart.items.findIndex(
       i => i.product.toString() === productId && 
-           i.variant?.color === variant?.color && 
-           i.variant?.size === variant?.size
+           (i.variant?.color || "") === (variant?.color || "") && 
+           (i.variant?.size || "") === (variant?.size || "")
     );
 
 
@@ -85,7 +93,7 @@ export const addToCart = async (req, res) => {
 
       // Update quantity
       const newQty =
-        cart.items[index].quantity + quantity;
+        Number(cart.items[index].quantity) + quantity;
 
       if (newQty > targetStock) {
         return res.status(400).json({
@@ -95,6 +103,7 @@ export const addToCart = async (req, res) => {
       }
 
       cart.items[index].quantity = newQty;
+      cart.items[index].finalPrice = variantPrice;
 
     } else {
 
@@ -112,6 +121,10 @@ export const addToCart = async (req, res) => {
 
     // Save (pre-save hook will recalculate totals)
     await cart.save();
+    await cart.populate(
+      "items.product",
+      "name price discountPrice activeDeal mainImages stock variants"
+    );
 
 
     res.json({
@@ -142,7 +155,7 @@ export const getCart = async (req, res) => {
       user: req.user._id
     }).populate(
       "items.product",
-      "name price discountPrice mainImages stock variants"
+      "name price discountPrice activeDeal mainImages stock variants"
     );
 
 
@@ -177,11 +190,10 @@ export const getCart = async (req, res) => {
 export const updateQuantity = async (req, res) => {
   try {
 
-    const { productId, quantity, variant } = req.body;
+    const { productId, variant } = req.body;
+    const quantity = Number(req.body.quantity);
 
-
-
-    if (!productId || quantity < 1) {
+    if (!productId || !Number.isInteger(quantity) || quantity < 1) {
       return res.status(400).json({
         success: false,
         message: "Invalid data"
@@ -193,7 +205,7 @@ export const updateQuantity = async (req, res) => {
       user: req.user._id
     }).populate(
       "items.product",
-      "name price discountPrice mainImages stock variants"
+      "name price discountPrice activeDeal mainImages stock variants"
     );
 
 
@@ -206,9 +218,10 @@ export const updateQuantity = async (req, res) => {
 
 
     const item = cart.items.find(i => {
+      if (!i.product) return false;
       const itemProductId = i.product._id ? i.product._id.toString() : i.product.toString();
-      const colorMatch = i.variant?.color === variant?.color;
-      const sizeMatch = i.variant?.size === variant?.size;
+      const colorMatch = (i.variant?.color || "") === (variant?.color || "");
+      const sizeMatch = (i.variant?.size || "") === (variant?.size || "");
       return itemProductId === productId && colorMatch && sizeMatch;
     });
 
@@ -221,10 +234,26 @@ export const updateQuantity = async (req, res) => {
     }
 
 
-    // Check stock
+    // Check stock (respect variant stock when applicable)
     const product = await Product.findById(productId);
+    if (!product || !product.isActive) {
+      return res.status(404).json({
+        success: false,
+        message: "Product not available"
+      });
+    }
 
-    if (quantity > product.stock) {
+    let availableStock = product.stock;
+    if (variant && (variant.color || variant.size)) {
+      const matchedVariant = product.variants.find(v => {
+        const colorMatch = !variant.color || v.color === variant.color;
+        const sizeMatch = !variant.size || v.sizes?.includes(variant.size);
+        return colorMatch && sizeMatch;
+      });
+      if (matchedVariant) availableStock = matchedVariant.stock;
+    }
+
+    if (quantity > availableStock) {
       return res.status(400).json({
         success: false,
         message: "Not enough stock"
@@ -270,7 +299,7 @@ export const removeFromCart = async (req, res) => {
       user: req.user._id
     }).populate(
       "items.product",
-      "name price discountPrice mainImages stock variants"
+      "name price discountPrice activeDeal mainImages stock variants"
     );
 
     if (!cart) {
@@ -281,9 +310,10 @@ export const removeFromCart = async (req, res) => {
     }
 
     cart.items = cart.items.filter(i => {
+      if (!i.product) return false;
       const itemProductId = i.product._id ? i.product._id.toString() : i.product.toString();
-      const colorMatch = i.variant?.color === color;
-      const sizeMatch = i.variant?.size === size;
+      const colorMatch = (i.variant?.color || "") === (color || "");
+      const sizeMatch = (i.variant?.size || "") === (size || "");
       return !(itemProductId === productId && colorMatch && sizeMatch);
     });
 
@@ -301,7 +331,8 @@ export const removeFromCart = async (req, res) => {
     console.error("REMOVE CART ERROR:", err);
 
     res.status(500).json({
-      success: false
+      success: false,
+      message: "Failed to remove item"
     });
   }
 };

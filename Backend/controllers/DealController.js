@@ -1,5 +1,6 @@
 import Deal from "../models/DealModel.js";
 import Product from "../models/ProductModel.js";
+import { clearHomeCache, clearProductCache } from "../utils/cache.js";
 
 
 // ================= CREATE DEAL =================
@@ -67,6 +68,9 @@ export const createDeal = async (req, res) => {
         await Product.findByIdAndUpdate(product._id, updateData);
       }
     }
+
+    clearHomeCache();
+    clearProductCache();
 
     res.status(201).json({
       success: true,
@@ -154,6 +158,8 @@ export const deleteDeal = async (req, res) => {
     }
 
     await deal.deleteOne();
+    clearHomeCache();
+    clearProductCache();
 
     res.json({
       success: true,

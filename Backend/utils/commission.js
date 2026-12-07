@@ -1,44 +1,50 @@
 import Seller from "../models/SellerModel.js";
 
 export const calculateCommission = async (order, session = null) => {
-
   let adminTotal = 0;
   let sellerTotal = 0;
 
+  // Group earnings per seller to avoid duplicate fetches/ParallelSaveError
+  const sellerEarningsMap = new Map();
+
   for (const item of order.items) {
+    const commission = Number(item.commission) || 0;
+    const earning = Number(item.sellerEarning) || 0;
 
-    if (!item.seller) continue;
+    adminTotal += commission;
+    sellerTotal += earning;
 
-    const seller = await Seller
-      .findById(item.seller)
-      .session(session);
+    if (!item.seller || earning <= 0) continue;
 
+    const sellerId = item.seller.toString();
+    const prev = sellerEarningsMap.get(sellerId) || 0;
+    sellerEarningsMap.set(sellerId, prev + earning);
+  }
+
+  for (const [sellerId, earning] of sellerEarningsMap.entries()) {
+    const seller = await Seller.findById(sellerId).session(session);
     if (!seller) continue;
 
+    // Idempotency guard: avoid double-crediting the same order
+    const alreadyCredited = seller.wallet?.history?.some(
+      (h) => h.order?.toString() === order._id.toString() && h.type === "credit"
+    );
+    if (alreadyCredited) continue;
 
-    // Add money to wallet
-    seller.wallet.balance += item.sellerEarning;
-
+    seller.wallet.balance = (seller.wallet.balance || 0) + earning;
     seller.wallet.history.push({
       order: order._id,
-      amount: item.sellerEarning,
+      amount: earning,
       type: "credit",
+      balanceAfter: seller.wallet.balance,
       date: new Date()
     });
 
-
-    // Update stats
-    seller.totalSales += item.sellerEarning;
-    seller.totalOrders += 1;
-
+    seller.totalSales = (seller.totalSales || 0) + earning;
+    seller.totalOrders = (seller.totalOrders || 0) + 1;
 
     await seller.save({ session });
-
-
-    adminTotal += item.commission;
-    sellerTotal += item.sellerEarning;
   }
-
 
   return {
     admin: adminTotal,

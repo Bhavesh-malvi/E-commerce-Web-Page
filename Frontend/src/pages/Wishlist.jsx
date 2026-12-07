@@ -25,7 +25,7 @@ const Wishlist = () => {
            if(!item.product) continue;
            
            const res = await addToCart(item.product._id, 1);
-           if (res.success) addedCount++;
+           if (res?.success) addedCount++;
         }
 
         if (addedCount > 0) {
@@ -67,7 +67,7 @@ const Wishlist = () => {
                     </div>
                 ) : (
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6 md:gap-8">
-                        {wishlist.items.map((item) => (
+                        {wishlist.items.filter(item => item?.product).map((item) => (
                             <div key={item._id} className="relative group">
                                 <Products product={item.product} />
                             </div>

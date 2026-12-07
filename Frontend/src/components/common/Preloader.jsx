@@ -27,7 +27,7 @@ const Preloader = () => {
                 Loading
             </p>
             
-            <style jsx>{`
+            <style>{`
                 @keyframes bounce-slight {
                     0%, 100% { transform: translateY(-5%); }
                     50% { transform: translateY(5%); }

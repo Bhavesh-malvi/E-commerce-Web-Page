@@ -204,6 +204,12 @@ export const loginUser = async (req, res) => {
       });
     }
 
+    if (!user.isVerified) {
+      return res.status(403).json({
+        success: false,
+        message: "Please verify your email OTP before logging in",
+      });
+    }
 
     if (user.isBlocked) {
       return res.status(403).json({
@@ -289,8 +295,10 @@ export const updateProfile = async (req, res) => {
 
 
     if (req.file) {
-      // Cloudinary returns the full URL in .path
-      data.avatar = req.file.path;
+      data.avatar = {
+        url: req.file.path,
+        public_id: req.file.filename
+      };
     }
 
 
@@ -327,11 +335,23 @@ export const changePassword = async (req, res) => {
 
     const { oldPassword, newPassword } = req.body;
 
+    if (!oldPassword || !newPassword || newPassword.length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid old password and new password (6+ chars) required",
+      });
+    }
 
     const user = await User
       .findById(req.user._id)
       .select("+password");
 
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
 
     const match = await user.matchPassword(oldPassword);
 
@@ -466,6 +486,13 @@ export const resetPassword = async (req, res) => {
     }
 
 
+    if (!req.body.password || req.body.password.length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: "Password must be at least 6 characters",
+      });
+    }
+
     // ⚠️ Plain password
     user.password = req.body.password;
 
@@ -501,9 +528,9 @@ export const registerAdmin = async (req, res) => {
     const { name, email, password, secret } = req.body;
 
 
-    // Check secret key
-    if (secret !== process.env.ADMIN_SECRET) {
-      return res.status(400).json({
+    // Check secret key (must be configured in environment)
+    if (!process.env.ADMIN_SECRET || !secret || secret !== process.env.ADMIN_SECRET) {
+      return res.status(403).json({
         success: false,
         message: "Unauthorized",
       });

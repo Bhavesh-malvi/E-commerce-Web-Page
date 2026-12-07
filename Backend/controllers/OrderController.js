@@ -11,8 +11,45 @@ import { updateInterest } from "../utils/updateInterest.js";
 import Stripe from 'stripe';
 import { generateInvoice } from "../utils/invoiceGenerator.js";
 import { io } from "../index.js";
+import { sendEmailApi } from "../config/emailApi.js";
+import { calculateCommission } from "../utils/commission.js";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
+
+const getEffectiveProductPrice = (product, matchedVariant = null) => {
+  const now = new Date();
+  const hasActiveDeal =
+    product.activeDeal &&
+    product.activeDeal.dealDiscount != null &&
+    product.activeDeal.expiresAt &&
+    new Date(product.activeDeal.expiresAt) > now;
+
+  if (hasActiveDeal) {
+    return product.activeDeal.dealDiscount;
+  }
+
+  if (matchedVariant?.price != null && matchedVariant.price > 0) {
+    return matchedVariant.price;
+  }
+
+  return product.discountPrice ?? product.price;
+};
+
+const findMatchingVariant = (product, variant) => {
+  if (!variant || (!variant.color && !variant.size) || !Array.isArray(product.variants)) {
+    return null;
+  }
+  const itemColor = (variant.color || "").toLowerCase().trim();
+  const itemSize = (variant.size || "").toLowerCase().trim();
+
+  return product.variants.find((v) => {
+    const variantColor = (v.color || "").toLowerCase().trim();
+    if (itemColor && variantColor !== itemColor) return false;
+    if (!itemSize && (!v.sizes || v.sizes.length === 0)) return true;
+    if (!itemSize) return true;
+    return (v.sizes || []).some((s) => s.toLowerCase().trim() === itemSize);
+  });
+};
 
 
 
@@ -27,6 +64,7 @@ export const placeOrder = async (req, res) => {
     const { shippingAddress, paymentMethod, couponCode } = req.body;
 
     if (!shippingAddress || !paymentMethod) {
+      await session.abortTransaction();
       return res.status(400).json({
         success: false,
         message: "Missing fields"
@@ -37,10 +75,11 @@ export const placeOrder = async (req, res) => {
     // Get cart
     const cart = await Cart.findOne({
       user: req.user._id
-    }).populate("items.product");
+    }).populate("items.product").session(session);
 
 
     if (!cart || !cart.items.length) {
+      await session.abortTransaction();
       return res.status(400).json({
         success: false,
         message: "Cart is empty"
@@ -62,116 +101,84 @@ export const placeOrder = async (req, res) => {
 
       const product = item.product;
 
-      if (!product) {
-        throw new Error("Invalid product in cart");
+      if (!product || !product.isActive) {
+        throw new Error("Invalid or unavailable product in cart");
       }
 
+      const matchedVariant = findMatchingVariant(product, item.variant);
 
-      // Stock check (Main Product)
-      if (item.quantity > product.stock) {
+      // Stock check (variant stock if variant matched, else main product stock)
+      const availableStock = matchedVariant ? matchedVariant.stock : product.stock;
+      if (item.quantity > availableStock) {
         throw new Error(`${product.name} out of stock`);
       }
 
-
-      const price =
-        product.discountPrice || product.price;
-
+      const price = getEffectiveProductPrice(product, matchedVariant);
 
       // Commission
       const commission =
         (price * item.quantity) *
-        (product.commissionPercent / 100);
-
+        ((product.commissionPercent || 10) / 100);
 
       const sellerEarning =
         (price * item.quantity) - commission;
 
-
-
-
-      // Resolve Image & Update Variant Stock
-      let finalImage = product.mainImages[0]?.url;
-      let matchedVariant = null;
-
-      if (item.variant && (item.variant.color || item.variant.size)) {
-        matchedVariant = product.variants.find(v => {
-            const variantColor = (v.color || "").toLowerCase().trim();
-            const itemColor = (item.variant.color || "").toLowerCase().trim();
-            
-            // Color must match
-            if (variantColor !== itemColor) return false;
-            
-            const variantSizeMatch = (v.sizes || []).some(s => s.toLowerCase().trim() === itemSize);
-            
-            // If DB variant has no sizes or empty array, consider match if input size empty? 
-            // Better: strictly match if size is provided.
-            if (!itemSize && (!v.sizes || v.sizes.length === 0)) return true;
-            
-            return variantSizeMatch;
-        });
-
-        if (matchedVariant) {
-             // Variant Stock Check (In Memory Check)
-             if (item.quantity > matchedVariant.stock) {
-                 throw new Error(`${product.name} (${item.variant.color} ${item.variant.size}) out of stock`);
-             }
-             
-             if (matchedVariant.images && matchedVariant.images.length > 0) {
-                 finalImage = matchedVariant.images[0].url;
-             }
-        }
+      let finalImage = product.mainImages?.[0]?.url;
+      if (matchedVariant?.images?.length > 0) {
+        finalImage = matchedVariant.images[0].url;
       }
 
-
       orderItems.push({
-
         product: product._id,
         seller: product.seller,
         name: product.name,
         image: finalImage,
-        
-        variant: item.variant, // Store variant details too
-
+        variant: item.variant,
         quantity: item.quantity,
         price,
-
         commission,
         sellerEarning
       });
 
-
-      // UPDATE STOCK (ATOMICALLY)
+      // UPDATE STOCK (ATOMICALLY WITH >= GUARD TO PREVENT OVERSELLING)
       if (matchedVariant) {
-          // Update Specific Variant Stock ONLY (Main 'sold' increases for popularity)
-          await import("../models/ProductModel.js").then(mod => mod.default.updateOne(
-              { 
-                  _id: product._id, 
-                  "variants._id": matchedVariant._id 
-              },
-              {
-                  $inc: {
-                      "sold": item.quantity,  // Total sold count still increases
-                      "variants.$.stock": -item.quantity,
-                      "variants.$.sold": item.quantity
-                  }
+        const stockRes = await Product.updateOne(
+          {
+            _id: product._id,
+            variants: {
+              $elemMatch: {
+                _id: matchedVariant._id,
+                stock: { $gte: item.quantity }
               }
-          ).session(session));
+            }
+          },
+          {
+            $inc: {
+              sold: item.quantity,
+              "variants.$.stock": -item.quantity,
+              "variants.$.sold": item.quantity
+            }
+          }
+        ).session(session);
+
+        if (stockRes.modifiedCount === 0) {
+          throw new Error(`${product.name} (${item.variant?.color || ""} ${item.variant?.size || ""}) out of stock`);
+        }
       } else {
-          // No Variant Selected -> Update Main Product Stock
-          await import("../models/ProductModel.js").then(mod => mod.default.updateOne(
-              { _id: product._id },
-              {
-                  $inc: {
-                      "stock": -item.quantity,
-                      "sold": item.quantity
-                  }
-              }
-          ).session(session));
+        const stockRes = await Product.updateOne(
+          { _id: product._id, stock: { $gte: item.quantity } },
+          {
+            $inc: {
+              stock: -item.quantity,
+              sold: item.quantity
+            }
+          }
+        ).session(session);
+
+        if (stockRes.modifiedCount === 0) {
+          throw new Error(`${product.name} out of stock`);
+        }
       }
-      
-      // Removed product.save() to prevent race conditions
-
-
 
       itemsPrice += price * item.quantity;
     }
@@ -192,173 +199,83 @@ export const placeOrder = async (req, res) => {
     let appliedCoupon = null;
 
     if (couponCode) {
-      const coupon = await Coupon.findOne({ 
-        code: couponCode.toUpperCase(),
-        isActive: true
-      });
+      const normalizedCode = couponCode.toUpperCase().trim();
+      const coupon = await Coupon.findOneAndUpdate(
+        {
+          code: normalizedCode,
+          isActive: true,
+          isDeleted: { $ne: true },
+          expiry: { $gte: new Date() },
+          minAmount: { $lte: totalPrice },
+          usedBy: { $ne: req.user._id },
+          $or: [
+            { usageLimit: 0 },
+            { $expr: { $lt: ["$usedCount", "$usageLimit"] } }
+          ]
+        },
+        {
+          $inc: { usedCount: 1 },
+          $addToSet: { usedBy: req.user._id }
+        },
+        { new: false, session }
+      );
 
-      if (coupon) {
-        // Validate expiry
-        if (new Date(coupon.expiry) >= new Date()) {
-          // Validate min amount
-          if (totalPrice >= coupon.minAmount) {
-             // Validate usage limit
-             if (coupon.usageLimit === 0 || coupon.usedCount < coupon.usageLimit) {
-                // Validate if already used by user
-                if (!coupon.usedBy.includes(req.user._id)) {
-                  
-                  // Calculate
-                  if (coupon.type === "flat") {
-                    couponDiscount = coupon.value;
-                  } else {
-                    couponDiscount = (totalPrice * coupon.value) / 100;
-                    if (coupon.maxDiscount) {
-                      couponDiscount = Math.min(couponDiscount, coupon.maxDiscount);
-                    }
-                  }
-                  
-                  // Apply
-                  couponDiscount = Math.min(couponDiscount, totalPrice);
-                  totalPrice -= couponDiscount;
-                  
-                  appliedCoupon = {
-                    code: coupon.code,
-                    discount: couponDiscount
-                  };
+      if (!coupon) {
+        throw new Error("Invalid, expired, or ineligible coupon code");
+      }
 
-                  // Update coupon stats
-                  coupon.usedCount += 1;
-                  coupon.usedBy.push(req.user._id);
-                  await coupon.save({ session });
-                }
-             }
-          }
+      if (coupon.type === "flat") {
+        couponDiscount = coupon.value;
+      } else {
+        couponDiscount = (totalPrice * coupon.value) / 100;
+        if (coupon.maxDiscount) {
+          couponDiscount = Math.min(couponDiscount, coupon.maxDiscount);
         }
       }
+
+      couponDiscount = Math.min(couponDiscount, totalPrice);
+      totalPrice -= couponDiscount;
+
+      appliedCoupon = {
+        code: coupon.code,
+        discount: couponDiscount
+      };
     }
-
-
 
     // ================= CREATE ORDER =================
     const order = await Order.create([{
-
       user: req.user._id,
-
       trackingId,
-
       items: orderItems,
-
-      items: orderItems,
-
       shippingAddress,
-      
       coupon: appliedCoupon,
-
       paymentInfo: {
         method: paymentMethod,
         status: "pending"
       },
-
       itemsPrice,
       taxPrice,
       shippingPrice,
       totalPrice,
-
       orderStatus: "Processing"
-
     }], { session });
-
-
 
     // Clear cart
     await Cart.deleteOne({
       user: req.user._id
     }).session(session);
 
-
-
-    await session.commitTransaction();
-
-
-
-    // ================= UPDATE INTEREST =================
-    orderItems.forEach(item => {
-      updateInterest(req.user._id, item.product, "order")
-        .catch(() => { });
-    });
-
-    // STRIPE INTEGRATION
-    if (paymentMethod === 'stripe') {
-      const line_items = orderItems.map((item) => ({
-        price_data: {
-          currency: 'inr',
-          product_data: {
-            name: item.name,
-            images: item.image ? [item.image] : [],
-          },
-          unit_amount: Math.round(item.price * 100), // Stripe expects paisa
-        },
-        quantity: item.quantity,
-      }));
-
-      // Add delivery charges if any
-      if (shippingPrice > 0) {
-        line_items.push({
-          price_data: {
-            currency: 'inr',
-            product_data: {
-              name: 'Delivery Charges',
-            },
-            unit_amount: shippingPrice * 100,
-          },
-          quantity: 1,
-        });
-      }
-
-      // Add tax if any (or handle tax within items, but we added tax separately)
-      // Since tax is calculated on total, let's just create a line item for Tax for simplicity
-      // Or better, since we have totalPrice which handles coupon, tax, etc.
-      // Stripe line items must sum up.
-      // Our calculation: totalPrice = itemsPrice + taxPrice + shippingPrice - couponDiscount
-      // It's tricky to map exactly if we used global discount.
-      
-      // Simpler approach for now:
-      // Create one line item for the TOTAL amount to avoid mismatch
-      /*
-      const session = await stripe.checkout.sessions.create({
-        line_items: [
-          {
-             price_data: {
-              currency: 'inr',
-              product_data: {
-                name: 'Order Total',
-              },
-              unit_amount: Math.round(totalPrice * 100),
-            },
-            quantity: 1,
-          }
-        ],
-        mode: 'payment',
-        success_url: `${process.env.FRONTEND_URL}/verify?success=true&orderId=${order[0]._id}`,
-        cancel_url: `${process.env.FRONTEND_URL}/verify?success=false&orderId=${order[0]._id}`,
-      });
-      */
-      
-      // Let's try to pass actual items
-      // If we have discount, we can add a negative line item or use `discounts` feature (complex).
-      // Let's stick to the "Total Amount" approach for robustness in this simple integration,
-      // Or pass all items and handle discount as a reduction if possible.
-      // Easiest reliable way: Pass items, and if there's tax/shipping/discount diff, add/subtract a "Adjustment" item.
-      
-      // Let's use the TOTAL amount for now to ensure the charged amount matches `totalPrice`.
-      
-      const session = await stripe.checkout.sessions.create({
+    // STRIPE INTEGRATION (Create checkout session BEFORE committing DB transaction)
+    let stripeSession = null;
+    if (paymentMethod === "stripe") {
+      const frontendBase = process.env.FRONTEND_URL || "http://localhost:5173";
+      stripeSession = await stripe.checkout.sessions.create({
         line_items: [
           {
             price_data: {
-              currency: 'inr',
+              currency: "inr",
               product_data: {
-                name: 'E-commerce Order Payment',
+                name: "E-commerce Order Payment",
                 description: `Order #${order[0]._id} - ${orderItems.length} items`,
               },
               unit_amount: Math.round(totalPrice * 100),
@@ -366,24 +283,32 @@ export const placeOrder = async (req, res) => {
             quantity: 1,
           },
         ],
-        mode: 'payment',
-        // Make sure FRONTEND_URL is set, otherwise default to localhost
-        success_url: `${process.env.FRONTEND_URL || 'http://localhost:5173'}/orders`,
-        cancel_url: `${process.env.FRONTEND_URL || 'http://localhost:5173'}/orders`,
+        mode: "payment",
+        success_url: `${frontendBase}/verify?success=true&orderId=${order[0]._id}&session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${frontendBase}/verify?success=false&orderId=${order[0]._id}`,
         metadata: {
           orderId: order[0]._id.toString(),
+          userId: req.user._id.toString(),
         }
       });
+    }
 
-      res.status(201).json({
+    await session.commitTransaction();
+
+    // ================= UPDATE INTEREST =================
+    orderItems.forEach(item => {
+      updateInterest(req.user._id, item.product, "order")
+        .catch(() => { });
+    });
+
+    if (stripeSession) {
+      return res.status(201).json({
         success: true,
         message: "Order placed, redirecting to payment",
         order: order[0],
-        session_url: session.url
+        session_url: stripeSession.url
       });
-      return; 
     }
-
 
     res.status(201).json({
       success: true,
@@ -391,17 +316,17 @@ export const placeOrder = async (req, res) => {
       order: order[0]
     });
 
-
-
   } catch (err) {
 
-    await session.abortTransaction();
+    if (session.inTransaction()) {
+      await session.abortTransaction();
+    }
 
     console.error("ORDER ERROR:", err);
 
-    res.status(500).json({
+    res.status(400).json({
       success: false,
-      message: err.message
+      message: err.message || "Order placement failed"
     });
 
   } finally {
@@ -467,7 +392,7 @@ export const getOrder = async (req, res) => {
 
     // Security
     if (
-      order.user._id.toString() !== req.user._id.toString() &&
+      order.user?._id?.toString() !== req.user._id.toString() &&
       req.user.role !== "admin"
     ) {
       return res.status(403).json({
@@ -511,7 +436,7 @@ export const generateQRCode = async (req, res) => {
 
 
     const url =
-      `${process.env.FRONTEND_URL}/track?tid=${order.trackingId}`;
+      `${process.env.FRONTEND_URL || "http://localhost:5173"}/track-order?id=${order.trackingId}`;
 
 
     const qr = await QRCode.toDataURL(url);
@@ -620,7 +545,7 @@ export const trackByIdAndEmail = async (req, res) => {
     }
 
 
-    if (order.user.email !== email) {
+    if (!order.user?.email || order.user.email.toLowerCase() !== String(email || "").toLowerCase().trim()) {
       return res.status(403).json({
         success: false
       });
@@ -672,89 +597,79 @@ export const getSellerOrders = async (req, res) => {
 
 
 // ================= UPDATE ORDER STATUS =================
+const VALID_ORDER_STATUSES = ["Processing", "Packed", "Shipped", "Out for Delivery", "Delivered", "Cancelled"];
+
 export const updateOrderStatus = async (req, res) => {
   try {
     const { status } = req.body;
+    if (!VALID_ORDER_STATUSES.includes(status)) {
+      return res.status(400).json({ success: false, message: "Invalid order status" });
+    }
+
     const order = await Order.findById(req.params.id);
 
     if (!order) {
       return res.status(404).json({ success: false, message: "Order not found" });
     }
 
-    // Check if user is admin
-    if (req.user.role === 'admin') {
-      order.orderStatus = status;
-    } else {
-      // Check if user is the seller of ANY item in the order
+    if (["Cancelled", "Delivered"].includes(order.orderStatus)) {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot change status of a ${order.orderStatus} order`
+      });
+    }
+
+    // Authorize Admin or Seller owning an item in the order
+    if (req.user.role !== 'admin') {
       const seller = await Seller.findOne({ user: req.user._id });
       if (!seller) {
         return res.status(403).json({ success: false, message: "Unauthorized" });
       }
 
       const isSellerOrder = order.items.some(
-        item => item.seller.toString() === seller._id.toString()
+        item => item.seller?.toString() === seller._id.toString()
       );
 
       if (!isSellerOrder) {
         return res.status(403).json({ success: false, message: "Unauthorized" });
       }
-      
-      // If status is being changed to Cancelled, restore stock
-      if (status === "Cancelled" && order.orderStatus !== "Cancelled") {
-        
-        for (const item of order.items) {
-          const product = await Product.findById(item.product);
-          
-          if (product) {
-            let matchedVariant = null;
-            
-            if (item.variant && (item.variant.color || item.variant.size)) {
-               matchedVariant = product.variants.find(v => {
-                  const variantColor = (v.color || "").toLowerCase().trim();
-                  const itemColor = (item.variant.color || "").toLowerCase().trim();
-                  
-                  // Color must match
-                  if (variantColor !== itemColor) return false;
-                  
-                  const variantSizeMatch = (v.sizes || []).some(s => s.toLowerCase().trim() === itemSize);
-                  
-                  if (!itemSize && (!v.sizes || v.sizes.length === 0)) return true;
-                  
-                  return variantSizeMatch;
-              });
-            }
-            
-            if (matchedVariant) {
-               // Restore Variant Stock & Decrease Sold
-               await Product.updateOne(
-                   { _id: product._id, "variants._id": matchedVariant._id },
-                   { 
-                       $inc: { 
-                           "sold": -item.quantity,          // Decrease global sold
-                           "variants.$.stock": item.quantity, // Increase variant stock
-                           "variants.$.sold": -item.quantity  // Decrease variant sold
-                       }
-                   }
-               );
-            } else {
-               // Restore Main Product Stock & Decrease Sold
-               await Product.updateOne(
-                   { _id: product._id },
-                   { 
-                       $inc: { 
-                           "stock": item.quantity, 
-                           "sold": -item.quantity 
-                       }
-                   }
-               );
-            }
-          }
-        }
-      }
-
-      order.orderStatus = status;
     }
 
+    // If status is being changed to Cancelled, restore stock (for both Admin and Seller)
+    if (status === "Cancelled" && order.orderStatus !== "Cancelled") {
+      for (const item of order.items) {
+        const product = await Product.findById(item.product);
+        if (!product) continue;
+
+        const matchedVariant = findMatchingVariant(product, item.variant);
+
+        if (matchedVariant) {
+          await Product.updateOne(
+            { _id: product._id, "variants._id": matchedVariant._id },
+            {
+              $inc: {
+                sold: -item.quantity,
+                "variants.$.stock": item.quantity,
+                "variants.$.sold": -item.quantity
+              }
+            }
+          );
+        } else {
+          await Product.updateOne(
+            { _id: product._id },
+            {
+              $inc: {
+                stock: item.quantity,
+                sold: -item.quantity
+              }
+            }
+          );
+        }
+      }
+      order.cancelledAt = new Date();
+    }
+
+    order.orderStatus = status;
     await order.save();
 
     // Emit real-time update to the user
@@ -833,99 +748,104 @@ export const updateOrderStatus = async (req, res) => {
 
 
 // ================= UPDATE RETURN STATUS =================
+const VALID_RETURN_STATUSES = ["none", "requested", "approved", "rejected", "picked", "returned", "refunded"];
+
 export const updateReturnStatus = async (req, res) => {
+    const session = await mongoose.startSession();
+    session.startTransaction();
+
     try {
-        const { itemId, status } = req.body; // status: approved, rejected, picked, returned, refunded
-        const order = await Order.findById(req.params.id);
+        const { itemId, status } = req.body;
+        if (!VALID_RETURN_STATUSES.includes(status)) {
+            await session.abortTransaction();
+            return res.status(400).json({ success: false, message: "Invalid return status" });
+        }
 
-        if (!order) return res.status(404).json({ success: false, message: "Order not found" });
-
-        // Verify Seller
-        const seller = await Seller.findOne({ user: req.user._id });
-        if (!seller) return res.status(403).json({ success: false, message: "Unauthorized" });
+        const order = await Order.findById(req.params.id).session(session);
+        if (!order) {
+            await session.abortTransaction();
+            return res.status(404).json({ success: false, message: "Order not found" });
+        }
 
         const item = order.items.id(itemId);
-        if (!item) return res.status(404).json({ success: false, message: "Item not found" });
+        if (!item) {
+            await session.abortTransaction();
+            return res.status(404).json({ success: false, message: "Item not found" });
+        }
 
-        if (item.seller.toString() !== seller._id.toString()) {
-            return res.status(403).json({ success: false, message: "Unauthorized (Not your product)" });
+        if (req.user.role !== "admin") {
+            const seller = await Seller.findOne({ user: req.user._id }).session(session);
+            if (!seller || item.seller?.toString() !== seller._id.toString()) {
+                await session.abortTransaction();
+                return res.status(403).json({ success: false, message: "Unauthorized" });
+            }
         }
 
         const oldStatus = item.returnStatus;
+        if (oldStatus === "refunded") {
+            await session.abortTransaction();
+            return res.status(400).json({ success: false, message: "Item already refunded" });
+        }
+
         item.returnStatus = status;
 
-        // IF REFUNDED => CREDIT WALLET & RESTORE STOCK
-        if (status === "refunded" && oldStatus !== "refunded") {
-            
-            // 1. Credit Wallet
-            // We use item.price (unit price) * item.quantity
-            // Note: If partial quantity return is needed later, we'd need more logic. 
-            // Assuming full item line return for now.
-            
+        // IF REFUNDED => CREDIT WALLET & RESTORE STOCK ATOMICALLY
+        if (status === "refunded") {
             const refundAmount = item.price * item.quantity;
-            
-            const user = await User.findById(order.user);
+
+            const user = await User.findById(order.user).session(session);
             if (user) {
-                user.wallet.balance += refundAmount;
+                user.wallet.balance = (user.wallet.balance || 0) + refundAmount;
                 user.wallet.transactions.push({
                     amount: refundAmount,
                     type: "credit",
                     description: `Refund for Order #${order._id.toString().slice(-6)}`,
                     date: new Date()
                 });
-                await user.save();
+                await user.save({ session });
             }
 
-            // 2. Restore Stock (Reuse logic)
-            const product = await Product.findById(item.product);
-          
+            const product = await Product.findById(item.product).session(session);
             if (product) {
-                let matchedVariant = null;
-                
-                if (item.variant && (item.variant.color || item.variant.size)) {
-                   matchedVariant = product.variants.find(v => {
-                      const variantColor = (v.color || "").toLowerCase().trim();
-                      const itemColor = (item.variant.color || "").toLowerCase().trim();
-                      if (variantColor !== itemColor) return false;
-                      const variantSize = (v.size || "").toLowerCase().trim();
-                      const itemSize = (item.variant.size || "").toLowerCase().trim();
-                      if (variantSize === "") return true;
-                      return variantSize === itemSize;
-                  });
-                }
-                
+                const matchedVariant = findMatchingVariant(product, item.variant);
                 if (matchedVariant) {
-                   await Product.updateOne(
-                       { _id: product._id, "variants._id": matchedVariant._id },
-                       { 
-                           $inc: { 
-                               "sold": -item.quantity,
-                               "variants.$.stock": item.quantity,
-                               "variants.$.sold": -item.quantity
-                           }
-                       }
-                   );
+                    await Product.updateOne(
+                        { _id: product._id, "variants._id": matchedVariant._id },
+                        {
+                            $inc: {
+                                sold: -item.quantity,
+                                "variants.$.stock": item.quantity,
+                                "variants.$.sold": -item.quantity
+                            }
+                        }
+                    ).session(session);
                 } else {
-                   await Product.updateOne(
-                       { _id: product._id },
-                       { 
-                           $inc: { 
-                               "stock": item.quantity, 
-                               "sold": -item.quantity 
-                           }
-                       }
-                   );
+                    await Product.updateOne(
+                        { _id: product._id },
+                        {
+                            $inc: {
+                                stock: item.quantity,
+                                sold: -item.quantity
+                            }
+                        }
+                    ).session(session);
                 }
             }
         }
 
-        await order.save();
+        await order.save({ session });
+        await session.commitTransaction();
 
         res.json({ success: true, message: `Return status updated to ${status}` });
 
     } catch (error) {
+        if (session.inTransaction()) {
+            await session.abortTransaction();
+        }
         console.error(error);
         res.status(500).json({ success: false, message: "Server Error" });
+    } finally {
+        session.endSession();
     }
 };
 
@@ -938,10 +858,25 @@ export const getInvoice = async (req, res) => {
     const order = await Order.findById(req.params.id)
       .populate({
         path: 'items.seller',
-        select: 'shopName address phone'
+        select: 'shopName address phone user'
       });
     
     if (!order) return res.status(404).json({ success: false, message: "Order not found" });
+
+    // Ownership check: buyer, admin, or seller with an item in this order
+    const isBuyer = order.user?.toString() === req.user._id.toString();
+    const isAdmin = req.user.role === "admin";
+    let isOrderSeller = false;
+    if (!isBuyer && !isAdmin && req.user.role === "seller") {
+      const seller = await Seller.findOne({ user: req.user._id }).select("_id");
+      if (seller) {
+        isOrderSeller = order.items.some(i => i.seller?._id?.toString() === seller._id.toString());
+      }
+    }
+
+    if (!isBuyer && !isAdmin && !isOrderSeller) {
+      return res.status(403).json({ success: false, message: "Unauthorized" });
+    }
 
     // Get seller info from the first item (most orders are single-seller)
     let sellerInfo = null;
@@ -952,11 +887,13 @@ export const getInvoice = async (req, res) => {
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename=invoice-${order._id}.pdf`);
 
-    generateInvoice(order, res, sellerInfo);
+    await generateInvoice(order, res, sellerInfo);
 
   } catch (error) {
     console.error("INVOICE ERROR:", error);
-    res.status(500).json({ success: false, message: "Could not generate invoice" });
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: "Could not generate invoice" });
+    }
   }
 };
 
@@ -1000,14 +937,21 @@ export const updateLocationByTracking = async (req, res) => {
 
 
 // ================= DELIVERY OTP CHECK =================
-import { sendEmailApi } from "../config/emailApi.js";
 
 export const sendDeliveryOTP = async (req, res) => {
   try {
     const { id } = req.params;
     const order = await Order.findById(id).populate('user', 'email name');
     
-    if(!order) return res.status(404).json({ success: false, message: "Order not found" });
+    if (!order) return res.status(404).json({ success: false, message: "Order not found" });
+
+    if (req.user.role !== "admin") {
+      const seller = await Seller.findOne({ user: req.user._id }).select("_id");
+      const ownsItem = seller && order.items.some(i => i.seller?.toString() === seller._id.toString());
+      if (!ownsItem) {
+        return res.status(403).json({ success: false, message: "Unauthorized" });
+      }
+    }
 
     // Generate 4 digit OTP
     const otp = Math.floor(1000 + Math.random() * 9000).toString();
@@ -1015,11 +959,10 @@ export const sendDeliveryOTP = async (req, res) => {
     await order.save();
 
     // Send Email
-    const message = `Your Delivery OTP for Order #${order._id.toString().slice(-6)} is: ${otp}`;
     const html = `
       <div style="font-family: Arial, sans-serif; padding: 20px; border: 1px solid #eee; max-width: 500px;">
         <h2 style="color: #6d28d9;">Delivery Verification</h2>
-        <p>Hello ${order.user.name},</p>
+        <p>Hello ${order.user?.name || "Customer"},</p>
         <p>Your order is out for delivery. Please share this OTP with the delivery partner only when you receive your package.</p>
         <h1 style="background: #f3f4f6; padding: 10px; text-align: center; letter-spacing: 5px; color: #333;">${otp}</h1>
         <p style="font-size: 12px; color: #888;">If you didn't request this, please ignore.</p>
@@ -1028,18 +971,19 @@ export const sendDeliveryOTP = async (req, res) => {
 
     // Attempt to send email
     const emailRes = await sendEmailApi({
-      email: order.user.email,
+      email: order.user?.email,
       subject: "Your Delivery OTP 📦",
       html: html
     });
 
-
-
-    if(emailRes.success) {
+    if (emailRes.success) {
         res.json({ success: true, message: "OTP sent to registered email!" });
     } else {
-        // Fallback if email fails (for dev mainly)
-        res.json({ success: true, message: "OTP generated (Email failed, check console)", dev_otp: otp });
+        const responsePayload = { success: true, message: "OTP generated (email delivery unavailable)" };
+        if (process.env.NODE_ENV !== "production") {
+          responsePayload.dev_otp = otp;
+        }
+        res.json(responsePayload);
     }
 
   } catch (error) {
@@ -1058,8 +1002,13 @@ export const verifyDelivery = async (req, res) => {
     
     if (!order) return res.status(404).json({ success: false, message: "Order not found" });
 
-    // Debug log
-
+    if (req.user.role !== "admin") {
+      const seller = await Seller.findOne({ user: req.user._id }).select("_id");
+      const ownsItem = seller && order.items.some(i => i.seller?.toString() === seller._id.toString());
+      if (!ownsItem) {
+        return res.status(403).json({ success: false, message: "Unauthorized" });
+      }
+    }
 
     const receivedOTP = otp ? otp.toString().trim() : '';
     const storedOTP = order.deliveryOTP ? order.deliveryOTP.toString().trim() : '';
@@ -1067,22 +1016,32 @@ export const verifyDelivery = async (req, res) => {
     if (!storedOTP || receivedOTP !== storedOTP) {
       return res.status(400).json({ 
           success: false, 
-          message: `Invalid OTP. Received: '${receivedOTP}', Expected: '${storedOTP}'` 
+          message: "Invalid OTP" 
       });
     }
+
+    const wasPaid = order.isPaid;
 
     order.orderStatus = 'Delivered';
     order.tracking.deliveryStatus = 'Delivered';
     order.deliveredAt = new Date();
-    order.isPaid = true; // COD case
+    order.isPaid = true;
+    if (!order.paidAt) order.paidAt = new Date();
     
-    if(order.paymentInfo.method === 'cod') {
+    if (order.paymentInfo.method === 'cod') {
         order.paymentInfo.status = 'succeeded';
         order.paymentInfo.transactionId = 'COD-' + Date.now();
     }
     
-    // clear OTP
+    // Clear OTP
     order.deliveryOTP = null; 
+
+    // Credit seller commission for COD / newly paid orders
+    if (!wasPaid) {
+      const commData = await calculateCommission(order);
+      order.adminCommission = commData.admin;
+      order.sellerEarning = commData.seller;
+    }
 
     await order.save();
     
@@ -1106,7 +1065,7 @@ export const verifyDelivery = async (req, res) => {
 export const getPublicTrackingInfo = async (req, res) => {
   try {
     const { trackingId } = req.params;
-    const order = await Order.findOne({ trackingId }).select('tracking orderStatus createdAt deliveredAt items');
+    const order = await Order.findOne({ trackingId }).select('tracking trackingId orderStatus createdAt deliveredAt items');
     
     if (!order) return res.status(404).json({ success: false, message: "Invalid Tracking ID" });
 

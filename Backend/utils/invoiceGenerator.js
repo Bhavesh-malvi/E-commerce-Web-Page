@@ -2,18 +2,18 @@ import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
 
 // ====================== PREMIUM INVOICE GENERATOR ======================
 
 export const generateInvoice = async (order, res, sellerInfo = null) => {
-  const doc = new PDFDocument({ size: 'A4', margin: 40 });
-
-  // Pipe to response
-  doc.pipe(res);
-
-  // Generate QR Code for tracking
-  const trackingUrl = `${process.env.FRONTEND_URL || 'http://localhost:5173'}/delivery/update/${order.trackingId}`;
+  // Generate QR Code BEFORE piping so errors don't corrupt response stream
+  const trackingIdentifier = order.trackingId || order._id;
+  const trackingUrl = `${process.env.FRONTEND_URL || 'http://localhost:5173'}/delivery/update/${trackingIdentifier}`;
   const qrCodeDataUrl = await QRCode.toDataURL(trackingUrl, { width: 120, margin: 1 });
+
+  const doc = new PDFDocument({ size: 'A4', margin: 40 });
+  doc.pipe(res);
 
   // Colors
   const primaryColor = '#7C3AED'; // Purple
@@ -129,11 +129,19 @@ export const generateInvoice = async (order, res, sellerInfo = null) => {
 
   // Table Rows
   let rowY = tableY + 25;
+  let tableStartY = tableY;
   let isAltRow = false;
 
   order.items?.forEach((item, index) => {
     const rowHeight = 28;
-    
+
+    if (rowY + rowHeight > 700) {
+      doc.rect(40, tableStartY, 510, rowY - tableStartY).stroke('#E5E7EB');
+      doc.addPage();
+      rowY = 40;
+      tableStartY = 40;
+    }
+
     if (isAltRow) {
       doc.rect(40, rowY, 510, rowHeight).fill('#FAFAFA');
     }
@@ -156,12 +164,16 @@ export const generateInvoice = async (order, res, sellerInfo = null) => {
 
   // Table border
   doc
-    .rect(40, tableY, 510, rowY - tableY)
+    .rect(40, tableStartY, 510, rowY - tableStartY)
     .stroke('#E5E7EB');
 
 
   // ==================== TOTALS SECTION ====================
-  const totalsY = rowY + 15;
+  let totalsY = rowY + 15;
+  if (totalsY > 560) {
+    doc.addPage();
+    totalsY = 40;
+  }
 
   // Subtotal
   doc
@@ -250,142 +262,139 @@ export const generateInvoice = async (order, res, sellerInfo = null) => {
 
 // ====================== PDF FILE GENERATOR ======================
 export const generateInvoicePDF = async (invoice, order = null, sellerInfo = null) => {
-  return new Promise(async (resolve, reject) => {
-    try {
-      const doc = new PDFDocument({ size: 'A4', margin: 40 });
-      const fileName = `invoice-${invoice.invoiceNumber}.pdf`;
-      
-      // Ensure uploads directory exists
-      if (!fs.existsSync('./uploads')) {
-        fs.mkdirSync('./uploads');
+  const doc = new PDFDocument({ size: 'A4', margin: 40 });
+  const fileName = `invoice-${invoice.invoiceNumber}.pdf`;
+
+  const uploadDir = process.env.VERCEL ? path.join(os.tmpdir(), 'invoices') : path.resolve('./uploads');
+  if (!fs.existsSync(uploadDir)) {
+    fs.mkdirSync(uploadDir, { recursive: true });
+  }
+
+  const filePath = path.join(uploadDir, fileName);
+  const stream = fs.createWriteStream(filePath);
+
+  return await new Promise((resolve, reject) => {
+    stream.on('finish', () => resolve(filePath));
+    stream.on('error', reject);
+    doc.on('error', reject);
+
+    doc.pipe(stream);
+
+    // Colors
+    const primaryColor = '#7C3AED';
+    const darkText = '#1F2937';
+    const grayText = '#6B7280';
+
+    // Header
+    doc
+      .rect(0, 0, 612, 80)
+      .fill(primaryColor);
+
+    doc
+      .fillColor('#FFFFFF')
+      .fontSize(22)
+      .font('Helvetica-Bold')
+      .text('INVOICE', 40, 30);
+
+    doc
+      .fontSize(10)
+      .font('Helvetica')
+      .text(`Invoice No: ${invoice.invoiceNumber}`, 350, 30, { align: 'right', width: 200 })
+      .text(`Date: ${new Date(invoice.createdAt || Date.now()).toLocaleDateString('en-IN')}`, 350, 45, { align: 'right', width: 200 });
+
+    // Billing Address
+    doc
+      .fillColor(darkText)
+      .fontSize(10)
+      .font('Helvetica-Bold')
+      .text('BILL TO:', 40, 100);
+
+    const addr = invoice.billingAddress || {};
+    doc
+      .fontSize(9)
+      .font('Helvetica')
+      .fillColor(grayText)
+      .text(addr.name || 'Customer', 40, 115)
+      .text(`${addr.street || ''}, ${addr.city || ''}, ${addr.state || ''} - ${addr.pincode || ''}`, 40, 128)
+      .text(`Phone: ${addr.phone || 'N/A'}`, 40, 141);
+
+    // Items Table Header
+    const tableY = 175;
+    doc
+      .rect(40, tableY, 510, 22)
+      .fill(primaryColor);
+
+    doc
+      .fillColor('#FFFFFF')
+      .fontSize(9)
+      .font('Helvetica-Bold')
+      .text('ITEM', 50, tableY + 7)
+      .text('QTY', 330, tableY + 7, { width: 50, align: 'center' })
+      .text('PRICE', 390, tableY + 7, { width: 60, align: 'right' })
+      .text('TOTAL', 460, tableY + 7, { width: 80, align: 'right' });
+
+    // Items
+    let rowY = tableY + 22;
+    invoice.items?.forEach((item) => {
+      if (rowY > 680) {
+        doc.addPage();
+        rowY = 40;
       }
-      
-      const filePath = `./uploads/${fileName}`;
-      const stream = fs.createWriteStream(filePath);
-      doc.pipe(stream);
-
-      // Generate QR Code
-      const trackingUrl = `${process.env.FRONTEND_URL || 'http://localhost:5173'}/track-order`;
-      const qrCodeDataUrl = await QRCode.toDataURL(trackingUrl, { width: 100, margin: 1 });
-
-      // Colors
-      const primaryColor = '#7C3AED';
-      const darkText = '#1F2937';
-      const grayText = '#6B7280';
-
-      // Header
-      doc
-        .rect(0, 0, 612, 80)
-        .fill(primaryColor);
-
-      doc
-        .fillColor('#FFFFFF')
-        .fontSize(22)
-        .font('Helvetica-Bold')
-        .text('INVOICE', 40, 30);
-
-      doc
-        .fontSize(10)
-        .font('Helvetica')
-        .text(`Invoice No: ${invoice.invoiceNumber}`, 350, 30, { align: 'right', width: 200 })
-        .text(`Date: ${new Date(invoice.createdAt).toLocaleDateString('en-IN')}`, 350, 45, { align: 'right', width: 200 });
-
-      // Billing Address
-      doc
-        .fillColor(darkText)
-        .fontSize(10)
-        .font('Helvetica-Bold')
-        .text('BILL TO:', 40, 100);
-
-      const addr = invoice.billingAddress || {};
-      doc
-        .fontSize(9)
-        .font('Helvetica')
-        .fillColor(grayText)
-        .text(addr.name || 'Customer', 40, 115)
-        .text(`${addr.street || ''}, ${addr.city || ''}, ${addr.state || ''} - ${addr.pincode || ''}`, 40, 128)
-        .text(`Phone: ${addr.phone || 'N/A'}`, 40, 141);
-
-      // Items Table Header
-      const tableY = 175;
-      doc
-        .rect(40, tableY, 510, 22)
-        .fill(primaryColor);
-
-      doc
-        .fillColor('#FFFFFF')
-        .fontSize(9)
-        .font('Helvetica-Bold')
-        .text('ITEM', 50, tableY + 7)
-        .text('QTY', 330, tableY + 7, { width: 50, align: 'center' })
-        .text('PRICE', 390, tableY + 7, { width: 60, align: 'right' })
-        .text('TOTAL', 460, tableY + 7, { width: 80, align: 'right' });
-
-      // Items
-      let rowY = tableY + 22;
-      invoice.items?.forEach((item, idx) => {
-        doc
-          .fillColor(darkText)
-          .fontSize(9)
-          .font('Helvetica')
-          .text(item.name || 'Product', 50, rowY + 8)
-          .text(String(item.quantity), 330, rowY + 8, { width: 50, align: 'center' })
-          .text(`₹${item.price?.toLocaleString()}`, 390, rowY + 8, { width: 60, align: 'right' })
-          .text(`₹${item.total?.toLocaleString()}`, 460, rowY + 8, { width: 80, align: 'right' });
-        rowY += 22;
-      });
-
-      // Totals
-      const totalsY = rowY + 20;
-      doc
-        .fillColor(grayText)
-        .fontSize(9)
-        .text('Subtotal:', 390, totalsY, { width: 60, align: 'right' })
-        .fillColor(darkText)
-        .text(`₹${invoice.subtotal?.toLocaleString()}`, 460, totalsY, { width: 80, align: 'right' });
-
-      doc
-        .fillColor(grayText)
-        .text('Shipping:', 390, totalsY + 15, { width: 60, align: 'right' })
-        .fillColor(darkText)
-        .text(`₹${invoice.shipping?.toLocaleString()}`, 460, totalsY + 15, { width: 80, align: 'right' });
-
-      doc
-        .rect(380, totalsY + 35, 170, 22)
-        .fill(primaryColor);
-
-      doc
-        .fillColor('#FFFFFF')
-        .fontSize(10)
-        .font('Helvetica-Bold')
-        .text('TOTAL:', 390, totalsY + 40, { width: 60, align: 'left' })
-        .text(`₹${invoice.total?.toLocaleString()}`, 460, totalsY + 40, { width: 80, align: 'right' });
-
-      // Payment Method
       doc
         .fillColor(darkText)
         .fontSize(9)
         .font('Helvetica')
-        .text(`Payment Method: ${(invoice.paymentMethod || 'COD').toUpperCase()}`, 40, totalsY + 45);
+        .text(item.name || 'Product', 50, rowY + 8)
+        .text(String(item.quantity), 330, rowY + 8, { width: 50, align: 'center' })
+        .text(`Rs.${(item.price || 0).toLocaleString()}`, 390, rowY + 8, { width: 60, align: 'right' })
+        .text(`Rs.${(item.total || 0).toLocaleString()}`, 460, rowY + 8, { width: 80, align: 'right' });
+      rowY += 22;
+    });
 
-      // Footer
-      doc
-        .fillColor(grayText)
-        .fontSize(8)
-        .text('Thank you for your purchase!', 40, 700, { align: 'center', width: 510 });
-
-      doc.end();
-
-      stream.on('finish', () => {
-        resolve(filePath);
-      });
-
-      stream.on('error', (err) => {
-        reject(err);
-      });
-
-    } catch (error) {
-      reject(error);
+    // Totals
+    let totalsY = rowY + 20;
+    if (totalsY > 660) {
+      doc.addPage();
+      totalsY = 40;
     }
+
+    doc
+      .fillColor(grayText)
+      .fontSize(9)
+      .text('Subtotal:', 390, totalsY, { width: 60, align: 'right' })
+      .fillColor(darkText)
+      .text(`Rs.${(invoice.subtotal || 0).toLocaleString()}`, 460, totalsY, { width: 80, align: 'right' });
+
+    doc
+      .fillColor(grayText)
+      .text('Shipping:', 390, totalsY + 15, { width: 60, align: 'right' })
+      .fillColor(darkText)
+      .text(`Rs.${(invoice.shipping || 0).toLocaleString()}`, 460, totalsY + 15, { width: 80, align: 'right' });
+
+    doc
+      .rect(380, totalsY + 35, 170, 22)
+      .fill(primaryColor);
+
+    doc
+      .fillColor('#FFFFFF')
+      .fontSize(10)
+      .font('Helvetica-Bold')
+      .text('TOTAL:', 390, totalsY + 40, { width: 60, align: 'left' })
+      .text(`Rs.${(invoice.total || 0).toLocaleString()}`, 460, totalsY + 40, { width: 80, align: 'right' });
+
+    // Payment Method
+    doc
+      .fillColor(darkText)
+      .fontSize(9)
+      .font('Helvetica')
+      .text(`Payment Method: ${(invoice.paymentMethod || 'COD').toUpperCase()}`, 40, totalsY + 45);
+
+    // Footer
+    doc
+      .fillColor(grayText)
+      .fontSize(8)
+      .text('Thank you for your purchase!', 40, 740, { align: 'center', width: 510 });
+
+    doc.end();
   });
 };

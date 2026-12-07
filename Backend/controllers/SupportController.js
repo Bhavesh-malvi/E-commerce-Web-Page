@@ -323,14 +323,18 @@ Ticket: ${ticket._id}
 };
 
 
-export const getChatHistory = async(req,res)=>{
-  const ticket = await Support.findOne({
-    user:req.user._id,
-    status:"open"
-  });
+export const getChatHistory = async (req, res) => {
+  try {
+    const ticket = await Support.findOne({
+      user: req.user._id,
+      status: "open"
+    });
 
-  res.json({
-    success:true,
-    messages: ticket?.messages || []
-  });
+    res.json({
+      success: true,
+      messages: ticket?.messages || []
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: "Failed to load chat history" });
+  }
 };

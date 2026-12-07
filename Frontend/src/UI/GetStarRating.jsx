@@ -1,9 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-const GetStarRating = ({ totalStars = 5, onChange }) => {
+const GetStarRating = ({ totalStars = 5, value = 0, onChange }) => {
 
-    const [rating, setRating] = useState(0);
+    const [rating, setRating] = useState(value);
     const [hover, setHover] = useState(0);
+
+    useEffect(() => {
+        setRating(value);
+    }, [value]);
 
     return (
         <div className="flex gap-1 mt-5">

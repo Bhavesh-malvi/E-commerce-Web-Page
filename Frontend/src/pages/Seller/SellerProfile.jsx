@@ -117,7 +117,7 @@ const SellerProfile = () => {
         <div className="grid grid-cols-2 gap-4">
           <div className="bg-white/10 backdrop-blur-sm p-4 rounded-2xl border border-white/10 min-w-[120px]">
             <p className="text-[10px] font-bold text-white/60 uppercase tracking-widest">Total Sales</p>
-            <p className="text-xl font-bold mt-1">₹{stats.totalSales.toLocaleString()}</p>
+            <p className="text-xl font-bold mt-1">₹{(stats?.totalSales ?? 0).toLocaleString()}</p>
           </div>
           <div className="bg-white/10 backdrop-blur-sm p-4 rounded-2xl border border-white/10 min-w-[120px]">
             <p className="text-[10px] font-bold text-white/60 uppercase tracking-widest">Orders</p>

@@ -59,11 +59,9 @@ const DashboardHome = () => {
       setEmail(user.email || "");
       setPhone(user.phone || "");
 
-      // ✅ Handle object/string avatar & construct full URL if relative
       let avatarUrl = user.avatar?.url || user.avatar || null;
       if (avatarUrl && !avatarUrl.startsWith('http')) {
-          // Remove '/api' from the backend URL to get the base URL
-          const baseUrl = import.meta.env.VITE_BACKEND_URL.replace('/api', '');
+          const baseUrl = (import.meta.env.VITE_BACKEND_URL || "http://localhost:5000").replace('/api', '');
           avatarUrl = `${baseUrl}/${avatarUrl}`;
       }
       setPreview(avatarUrl);
@@ -120,7 +118,7 @@ const DashboardHome = () => {
 
     let avatarUrl = user?.avatar?.url || user?.avatar || null;
     if (avatarUrl && !avatarUrl.startsWith('http')) {
-        const baseUrl = import.meta.env.VITE_BACKEND_URL.replace('/api', '');
+        const baseUrl = (import.meta.env.VITE_BACKEND_URL || "http://localhost:5000").replace('/api', '');
         avatarUrl = `${baseUrl}/${avatarUrl}`;
     }
     setPreview(avatarUrl);

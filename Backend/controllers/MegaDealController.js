@@ -1,5 +1,6 @@
 import MegaDeal from "../models/MegaDealModel.js";
 import Product from "../models/ProductModel.js";
+import { clearHomeCache, clearProductCache } from "../utils/cache.js";
 
 // ================= CREATE MEGA DEAL =================
 export const createMegaDeal = async (req, res) => {
@@ -94,6 +95,9 @@ export const createMegaDeal = async (req, res) => {
 
       }
     }
+
+    clearHomeCache();
+    clearProductCache();
 
     res.status(201).json({
       success: true,
@@ -230,6 +234,9 @@ export const toggleMegaDealStatus = async (req, res) => {
       }
     }
 
+    clearHomeCache();
+    clearProductCache();
+
     res.json({
       success: true,
       message: `Mega deal ${megaDeal.isActive ? 'activated' : 'deactivated'}`,
@@ -276,6 +283,8 @@ export const deleteMegaDeal = async (req, res) => {
     }
 
     await megaDeal.deleteOne();
+    clearHomeCache();
+    clearProductCache();
 
     res.json({
       success: true,

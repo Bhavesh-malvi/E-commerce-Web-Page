@@ -187,7 +187,10 @@ const orderSchema = new mongoose.Schema({
 
   cancelledAt:Date,
 
-  deliveredAt:Date
+  deliveredAt:Date,
+
+  adminCommission:{ type:Number, default:0 },
+  sellerEarning:{ type:Number, default:0 }
 
 },{
   timestamps:true
@@ -198,7 +201,6 @@ const orderSchema = new mongoose.Schema({
 
 // Indexes
 orderSchema.index({ user:1 });
-orderSchema.index({ trackingId:1 });
 orderSchema.index({ createdAt:1 });
 orderSchema.index({ isPaid:1 });
 

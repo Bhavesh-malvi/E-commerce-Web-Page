@@ -142,7 +142,8 @@ export const applyCoupon = async (req, res) => {
 
     const coupon = await Coupon.findOne({
       code: code.toUpperCase(),
-      isActive: true
+      isActive: true,
+      isDeleted: { $ne: true }
     });
 
 

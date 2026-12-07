@@ -2,7 +2,7 @@ import axios from "axios";
 
 
 const API = axios.create({
-  baseURL: import.meta.env.VITE_BACKEND_URL,
+  baseURL: import.meta.env.VITE_BACKEND_URL || "http://localhost:5000/api",
   withCredentials: true,
 });
 
@@ -40,22 +40,21 @@ API.interceptors.response.use(
       const message = error.response.data?.message;
 
 
-      // ✅ Only logout when token is invalid / expired
+      // ✅ Logout when token is invalid / expired / blocked
       if (
-        status === 401 &&
-        (
-          message === "Invalid token" ||
-          message === "Session expired. Please login again."
-        )
+        (status === 401 &&
+          (
+            message === "Invalid token" ||
+            message === "Session expired. Please login again." ||
+            message === "User not found"
+          )) ||
+        (status === 403 && message === "Account blocked")
       ) {
 
         localStorage.removeItem("token");
 
-        // Redirect only if on protected route
-        if (
-          window.location.pathname.startsWith("/admin") ||
-          window.location.pathname.startsWith("/seller")
-        ) {
+        const protectedPrefixes = ["/admin", "/seller", "/profile", "/orders", "/checkout", "/cart", "/wishlist"];
+        if (protectedPrefixes.some((p) => window.location.pathname.startsWith(p))) {
           window.location.href = "/";
         }
       }

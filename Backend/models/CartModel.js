@@ -78,12 +78,6 @@ const cartSchema = new mongoose.Schema({
 
 
 
-// Index
-cartSchema.index({ user:1 });
-
-
-
-
 // Auto calculate
 cartSchema.pre("save",function(){
 

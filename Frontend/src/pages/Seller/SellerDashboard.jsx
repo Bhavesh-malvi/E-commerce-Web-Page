@@ -46,7 +46,7 @@ const SellerDashboard = () => {
     setLoading(false);
   };
 
-  const formatCurrency = (val) => `₹${val.toLocaleString()}`;
+  const formatCurrency = (val) => `₹${(Number(val) || 0).toLocaleString()}`;
 
   if (loading && !analytics) {
     return (
@@ -154,7 +154,7 @@ const SellerDashboard = () => {
                   axisLine={false} 
                   tickLine={false} 
                   tick={{fontSize: 10, fill: '#64748b', fontWeight: 600}} 
-                  tickFormatter={(val) => range === 'year' ? val : val.split('-').slice(1).join('/')}
+                  tickFormatter={(val) => range === 'year' ? val : (typeof val === 'string' ? val.split('-').slice(1).join('/') : val)}
                 />
                 <YAxis axisLine={false} tickLine={false} tick={{fontSize: 10, fill: '#64748b', fontWeight: 600}} />
                 <Tooltip 
@@ -175,19 +175,19 @@ const SellerDashboard = () => {
             <div className="space-y-4">
               <StockItem 
                 label="In Stock" 
-                count={analytics?.stockStatus.inStock || 0} 
+                count={analytics?.stockStatus?.inStock || 0} 
                 color="green" 
                 icon={<FaCheckCircle />} 
               />
               <StockItem 
                 label="Low Stock" 
-                count={analytics?.stockStatus.lowStock || 0} 
+                count={analytics?.stockStatus?.lowStock || 0} 
                 color="orange" 
                 icon={<FaExclamationTriangle />} 
               />
               <StockItem 
                 label="Out of Stock" 
-                count={analytics?.stockStatus.outOfStock || 0} 
+                count={analytics?.stockStatus?.outOfStock || 0} 
                 color="red" 
                 icon={<FaExclamationTriangle />} 
               />
@@ -223,7 +223,7 @@ const SellerDashboard = () => {
           </div>
           
           <div className="space-y-4">
-            {analytics?.topProducts.length > 0 ? (
+            {analytics?.topProducts?.length > 0 ? (
               analytics.topProducts.map((prod, index) => (
                 <div key={index} className="flex items-center justify-between p-3 rounded-2xl hover:bg-slate-50 transition-all border border-transparent hover:border-slate-100">
                   <div className="flex items-center gap-4">
@@ -264,7 +264,7 @@ const SellerDashboard = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
-                {analytics?.orderStatus.map((status, index) => (
+                {analytics?.orderStatus?.map((status, index) => (
                   <tr key={index} className="group hover:bg-slate-50/50 transition-colors">
                     <td className="py-5 px-2">
                        <div className="flex items-center gap-3">

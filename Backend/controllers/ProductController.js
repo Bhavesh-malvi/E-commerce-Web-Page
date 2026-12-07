@@ -14,11 +14,29 @@ import {
 
 // ================= SAFE JSON =================
 const safeParse = (val, def = []) => {
+  if (val === undefined || val === null || val === "") return def;
+  if (typeof val !== "string") return val;
   try {
-    return val ? JSON.parse(val) : def;
+    return JSON.parse(val);
   } catch {
     return def;
   }
+};
+
+const escapeRegex = (str = "") =>
+  String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const resolveUploadedImage = async (file) => {
+  if (file.path && file.path.startsWith("http")) {
+    return { public_id: file.filename, url: file.path };
+  }
+  const result = await cloudinary.uploader.upload(file.path, { folder: "products" });
+  try {
+    fs.unlinkSync(file.path);
+  } catch (e) {
+    // ignore local cleanup error
+  }
+  return { public_id: result.public_id, url: result.secure_url };
 };
 
 
@@ -84,39 +102,18 @@ export const addProduct = async (req, res) => {
     if (req.files?.length) {
 
       for (const file of req.files) {
-        
-        // Determine upload options based on field type
-        let options = { folder: "products" };
-        
-        // Apply crop for main images and variants to maintain consistency
-        if (file.fieldname === 'images' || file.fieldname.startsWith('variant_image_')) {
-           options.transformation = [{ width: 400, height: 400, crop: "fill", gravity: "face" }];
-        }
-        // For description_block_image_, we do NOT apply transformation (keeps full banner size)
-
-        // Upload to Cloudinary
-        const result = await cloudinary.uploader.upload(file.path, options);
-        const imgObj = { public_id: result.public_id, url: result.secure_url };
-        
-        // Remove local file
-        try {
-          fs.unlinkSync(file.path);
-        } catch (e) {
-          console.error("Failed to delete local file:", e);
-        }
+        const imgObj = await resolveUploadedImage(file);
 
         // Check if main image, variant image, or description image
         if (file.fieldname === 'images') {
            mainImages.push(imgObj);
         } else if (file.fieldname.startsWith('variant_image_')) {
-           // Fieldname format: "variant_image_INDEX"
            const index = parseInt(file.fieldname.split('_').pop());
            if (variantsData[index]) {
               if (!variantsData[index].images) variantsData[index].images = [];
               variantsData[index].images.push(imgObj);
            }
         } else if (file.fieldname.startsWith('description_block_image_')) {
-           // Fieldname format: "description_block_image_INDEX"
            const index = parseInt(file.fieldname.split('_').pop());
            if (descriptionBlocksData[index]) {
               descriptionBlocksData[index].content = imgObj.url;
@@ -126,13 +123,15 @@ export const addProduct = async (req, res) => {
     }
 
 
+    const parsedAvgDelivery = Number(avgDeliveryTime);
+
     const product = await Product.create({
 
       name,
       category,
 
       price: Number(price),
-      discountPrice: discountPrice
+      discountPrice: discountPrice !== undefined && discountPrice !== "" && discountPrice !== null
         ? Number(discountPrice)
         : null,
 
@@ -140,6 +139,7 @@ export const addProduct = async (req, res) => {
 
       tags: safeParse(tags),
       badges: safeParse(badges),
+      sizes: safeParse(sizes),
 
       descriptionBlocks: descriptionBlocksData,
       specifications: safeParse(specifications),
@@ -150,7 +150,7 @@ export const addProduct = async (req, res) => {
       subCategory,
       gender,
       brand,
-      avgDeliveryTime: Number(avgDeliveryTime),
+      avgDeliveryTime: Number.isFinite(parsedAvgDelivery) ? parsedAvgDelivery : 3,
       warranty,
       returnable: returnable === 'true' || returnable === true,
       minOrderQty: Number(minOrderQty) || 1,
@@ -201,11 +201,12 @@ export const getProduct = async (req, res) => {
     } = req.query;
 
 
-    let query = { isActive: true };
+    let query = { isActive: true, status: "active" };
 
 
     if (keyword) {
-      const searchRegex = { $regex: keyword, $options: "i" };
+      const safeKeyword = escapeRegex(keyword);
+      const searchRegex = { $regex: safeKeyword, $options: "i" };
       query.$or = [
         { name: searchRegex },
         { tags: searchRegex },
@@ -230,20 +231,23 @@ export const getProduct = async (req, res) => {
 
     let sortBy = { createdAt: -1 };
 
-    if (sort === "price-asc") sortBy.price = 1;
-    if (sort === "price-desc") sortBy.price = -1;
-    if (sort === "popular") sortBy.sold = -1;
+    if (sort === "price-asc") sortBy = { price: 1, createdAt: -1 };
+    if (sort === "price-desc") sortBy = { price: -1, createdAt: -1 };
+    if (sort === "popular") sortBy = { sold: -1, createdAt: -1 };
 
 
-    const skip = (page - 1) * limit;
+    const safePage = Math.max(1, Number(page) || 1);
+    const safeLimit = Math.max(1, Math.min(1000, Number(limit) || 12));
+    const skip = (safePage - 1) * safeLimit;
 
 
     const products = await Product.find(query)
-      .select("name price discountPrice mainImages ratings badges stock category subCategory gender isActive seller sold numOfReviews isNew createdAt")
+      .select("name price discountPrice activeDeal mainImages ratings badges stock category subCategory gender isActive seller sold numOfReviews isNew createdAt")
       .populate("seller", "shopName")
       .sort(sortBy)
       .skip(skip)
-      .limit(Number(limit));
+      .limit(safeLimit)
+      .lean();
 
 
     const total = await Product.countDocuments(query);
@@ -252,8 +256,8 @@ export const getProduct = async (req, res) => {
     res.json({
       success: true,
       total,
-      page: Number(page),
-      pages: Math.ceil(total / limit),
+      page: safePage,
+      pages: Math.ceil(total / safeLimit),
       products
     });
 
@@ -274,7 +278,11 @@ export const getProduct = async (req, res) => {
 export const getSingleProduct = async (req, res) => {
   try {
 
-    const product = await Product.findById(req.params.id)
+    const product = await Product.findOne({
+      _id: req.params.id,
+      isActive: true,
+      status: "active"
+    })
       .populate("seller", "shopName")
       .populate("reviews.user", "name avatar");
 
@@ -330,21 +338,23 @@ export const updateProduct = async (req, res) => {
 
 
     Object.assign(product, {
-      name: req.body.name || product.name,
-      category: req.body.category || product.category,
-      subCategory: req.body.subCategory || product.subCategory,
-      gender: req.body.gender || product.gender,
-      brand: req.body.brand || product.brand,
-      price: req.body.price ? Number(req.body.price) : product.price,
-      stock: req.body.stock ? Number(req.body.stock) : product.stock,
-      discountPrice: req.body.discountPrice ? Number(req.body.discountPrice) : product.discountPrice,
-      avgDeliveryTime: req.body.avgDeliveryTime ? Number(req.body.avgDeliveryTime) : product.avgDeliveryTime,
-      warranty: req.body.warranty || product.warranty,
+      name: req.body.name !== undefined ? req.body.name : product.name,
+      category: req.body.category !== undefined ? req.body.category : product.category,
+      subCategory: req.body.subCategory !== undefined ? req.body.subCategory : product.subCategory,
+      gender: req.body.gender !== undefined ? req.body.gender : product.gender,
+      brand: req.body.brand !== undefined ? req.body.brand : product.brand,
+      price: req.body.price !== undefined && req.body.price !== "" ? Number(req.body.price) : product.price,
+      stock: req.body.stock !== undefined && req.body.stock !== "" ? Number(req.body.stock) : product.stock,
+      discountPrice: req.body.discountPrice !== undefined
+        ? (req.body.discountPrice === "" || req.body.discountPrice === null ? null : Number(req.body.discountPrice))
+        : product.discountPrice,
+      avgDeliveryTime: req.body.avgDeliveryTime !== undefined && req.body.avgDeliveryTime !== "" ? Number(req.body.avgDeliveryTime) : product.avgDeliveryTime,
+      warranty: req.body.warranty !== undefined ? req.body.warranty : product.warranty,
       returnable: req.body.returnable !== undefined ? (req.body.returnable === 'true' || req.body.returnable === true) : product.returnable,
-      minOrderQty: req.body.minOrderQty ? Number(req.body.minOrderQty) : product.minOrderQty,
-      metaTitle: req.body.metaTitle || product.metaTitle,
-      metaDescription: req.body.metaDescription || product.metaDescription,
-      shortDescription: req.body.shortDescription || product.shortDescription
+      minOrderQty: req.body.minOrderQty !== undefined && req.body.minOrderQty !== "" ? Number(req.body.minOrderQty) : product.minOrderQty,
+      metaTitle: req.body.metaTitle !== undefined ? req.body.metaTitle : product.metaTitle,
+      metaDescription: req.body.metaDescription !== undefined ? req.body.metaDescription : product.metaDescription,
+      shortDescription: req.body.shortDescription !== undefined ? req.body.shortDescription : product.shortDescription
     });
 
 
@@ -352,7 +362,6 @@ export const updateProduct = async (req, res) => {
     if (req.body.badges) product.badges = safeParse(req.body.badges);
     if (req.body.sizes) product.sizes = safeParse(req.body.sizes);
     if (req.body.specifications) product.specifications = safeParse(req.body.specifications);
-    if (req.body.descriptionBlocks) product.descriptionBlocks = safeParse(req.body.descriptionBlocks);
     
     // Handle Variants, Description Blocks & Images
     let variantsData = req.body.variants ? safeParse(req.body.variants, []) : product.variants;
@@ -362,25 +371,7 @@ export const updateProduct = async (req, res) => {
     // Process all uploaded files
     if (req.files?.length) {
        for (const file of req.files) {
-         
-         // Determine upload options based on field type
-         let options = { folder: "products" };
-        
-         // Apply crop for main images and variants to maintain consistency
-         if (file.fieldname === 'images' || file.fieldname.startsWith('variant_image_')) {
-            options.transformation = [{ width: 400, height: 400, crop: "fill", gravity: "face" }];
-         }
-         // For description_block_image_, we do NOT apply transformation (keeps full banner size)
-
-         const result = await cloudinary.uploader.upload(file.path, options);
-         const imgObj = { public_id: result.public_id, url: result.secure_url };
-         
-         // Remove local file
-         try {
-           fs.unlinkSync(file.path);
-         } catch (e) {
-           console.error("Failed to delete local file:", e);
-         }
+         const imgObj = await resolveUploadedImage(file);
 
          if (file.fieldname === 'images') {
             newMainImages.push(imgObj);
@@ -399,8 +390,11 @@ export const updateProduct = async (req, res) => {
        }
     }
 
-    // Update Main Images if new ones provided (Replace logic as per previous implementation)
-    if (newMainImages.length > 0) {
+    // Preserve kept existing mainImages if provided, plus newly uploaded ones
+    if (req.body.existingMainImages !== undefined) {
+       const kept = safeParse(req.body.existingMainImages, []);
+       product.mainImages = [...kept, ...newMainImages];
+    } else if (newMainImages.length > 0) {
        product.mainImages = newMainImages;
     }
 
@@ -418,8 +412,6 @@ export const updateProduct = async (req, res) => {
 
     // 🔔 CHECK RESTOCK & NOTIFY
     if (oldStock === 0 && product.stock > 0 && product.restockSubscribers?.length > 0) {
-
-      
       const subject = `Back in Stock: ${product.name} is available now!`;
       const message = `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
@@ -430,21 +422,17 @@ export const updateProduct = async (req, res) => {
             <img src="${product.mainImages[0]?.url}" alt="${product.name}" style="width: 200px; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);">
           </div>
           <div style="text-align: center;">
-            <a href="${process.env.FRONTEND_URL}/productDetails/${product._id}/${product.category}" style="background-color: #FF8F9C; color: white; padding: 12px 24px; text-decoration: none; border-radius: 5px; font-weight: bold;">Buy Now</a>
+            <a href="${process.env.FRONTEND_URL || "http://localhost:5173"}/productDetails/${product._id}/${product.category}" style="background-color: #FF8F9C; color: white; padding: 12px 24px; text-decoration: none; border-radius: 5px; font-weight: bold;">Buy Now</a>
           </div>
           <p style="margin-top: 30px; font-size: 12px; color: #888;">You received this email because you requested to be notified when this product is back in stock.</p>
         </div>
       `;
 
-      // Send emails in parallel
       Promise.all(product.restockSubscribers.map(sub => 
         sendEmailApi({ email: sub.email, subject, html: message }).catch(e => console.error(`Failed to notify ${sub.email}`, e))
       )).then(async () => {
-        // Clear subscribers after notifying
-        product.restockSubscribers = [];
-        await product.save();
-
-      });
+        await Product.updateOne({ _id: product._id }, { $set: { restockSubscribers: [] } });
+      }).catch(err => console.error("Restock notify cleanup error:", err));
     }
 
 
@@ -695,9 +683,10 @@ export const getNavCategories = async (req, res) => {
 // ================= GET UNIQUE SUBCATEGORIES =================
 export const getUniqueSubCategories = async (req, res) => {
   try {
-    const { category } = req.query;
+    const { category, gender } = req.query;
     const match = { isActive: true, status: "active" };
     if (category) match.category = category;
+    if (gender) match.gender = gender;
 
     const subCategories = await Product.aggregate([
       { $match: match },
@@ -744,12 +733,14 @@ export const getSellerProducts = async (req, res) => {
     }
 
     const { page = 1, limit = 100 } = req.query;
-    const skip = (page - 1) * limit;
+    const safePage = Math.max(1, Number(page) || 1);
+    const safeLimit = Math.max(1, Math.min(500, Number(limit) || 100));
+    const skip = (safePage - 1) * safeLimit;
 
     const products = await Product.find({ seller: seller._id })
       .sort({ createdAt: -1 })
       .skip(skip)
-      .limit(Number(limit));
+      .limit(safeLimit);
 
     const total = await Product.countDocuments({ seller: seller._id });
 
@@ -757,12 +748,44 @@ export const getSellerProducts = async (req, res) => {
       success: true,
       products,
       total,
-      page: Number(page),
-      pages: Math.ceil(total / limit)
+      page: safePage,
+      pages: Math.ceil(total / safeLimit)
     });
 
   } catch (error) {
     console.error("GET SELLER PRODUCTS ERROR:", error);
     res.status(500).json({ success: false, message: "Failed to fetch seller products" });
+  }
+};
+
+// ================= TOGGLE PRODUCT STATUS =================
+export const toggleProductStatus = async (req, res) => {
+  try {
+    const product = await Product.findById(req.params.id);
+    if (!product) {
+      return res.status(404).json({ success: false, message: "Product not found" });
+    }
+
+    if (req.user.role !== "admin") {
+      const seller = await Seller.findOne({ user: req.user._id });
+      if (!seller || product.seller.toString() !== seller._id.toString()) {
+        return res.status(403).json({ success: false, message: "Unauthorized" });
+      }
+    }
+
+    product.isActive = !product.isActive;
+    await product.save();
+
+    clearProductCache();
+    clearHomeCache();
+
+    res.json({
+      success: true,
+      message: `Product ${product.isActive ? "activated" : "deactivated"}`,
+      product
+    });
+  } catch (error) {
+    console.error("TOGGLE PRODUCT STATUS ERROR:", error);
+    res.status(500).json({ success: false, message: "Failed to toggle product status" });
   }
 };

@@ -26,7 +26,7 @@ const Verify = () => {
 
     if (success === 'true' && sessionId) {
       try {
-        const res = await API.post('/payment/verify', {
+        const res = await API.post('/order/payment/verify', {
           orderId,
           sessionId
         });
